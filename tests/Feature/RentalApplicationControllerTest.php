@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
     $this->createRentalApplicationsTable();
+    $this->createRentalDetailsTables();
     $this->travelTo(now()->setDate(2026, 11, 17)->setTime(12, 0));
 });
 

@@ -18,6 +18,16 @@ class RentalApplicationPolicy
             && ($user->isCustomer() || $user->isAdmin());
     }
 
+    public function create(User $user): bool
+    {
+        return $this->viewAny($user) && $user->isCustomer();
+    }
+
+    public function review(User $user, RentalApplication $rentalApplication): bool
+    {
+        return $this->viewAny($user) && $user->isAdmin();
+    }
+
     /**
      * Determine whether the user can view the model.
      */

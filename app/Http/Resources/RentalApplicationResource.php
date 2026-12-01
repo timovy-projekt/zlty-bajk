@@ -23,7 +23,10 @@ class RentalApplicationResource extends JsonResource
      *     created_at: ?string,
      *     updated_at: ?string,
      *     notes: string|null|MissingValue,
-     *     customer: array{id: int, first_name: string, last_name: string, email: string}|null|MissingValue
+     *     customer: array{id: int, first_name: string, last_name: string, email: string}|null|MissingValue,
+     *     rental: RentalResource,
+     *     actions: array{reject: ?string}|MissingValue,
+     *     review_details: RentalApplicationReviewResource|MissingValue
      * }
      */
     public function toArray(Request $request): array
@@ -44,6 +47,19 @@ class RentalApplicationResource extends JsonResource
                 'last_name' => $this->user->last_name,
                 'email' => $this->user->email,
             ]),
+            'rental' => new RentalResource($this->whenLoaded('rental')),
+            'actions' => $this->when($request->user()?->can('review', $this->resource) === true, fn (): array => [
+                'reject' => $this->status === RentalApplication::STATUS_SUBMITTED
+                    && $this->reviewed_at === null && $this->reviewed_by === null
+                    && $this->whenLoaded('rental') === null
+                    ? route('api.v1.admin.rental-applications.reject', $this->resource)
+                    : null,
+            ]),
+            'review_details' => $this->when(
+                $request->user()?->can('review', $this->resource) === true
+                    && $this->resource->relationLoaded('user'),
+                fn (): RentalApplicationReviewResource => new RentalApplicationReviewResource($this->user),
+            ),
         ];
     }
 }

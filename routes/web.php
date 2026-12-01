@@ -18,6 +18,9 @@ Route::get('/documents/gdpr', [DocumentController::class, 'gdpr'])->name('docume
 
 Route::middleware(['auth', 'active', 'verified'])->group(function (): void {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
+    Route::post('/rental-applications', [RentalApplicationController::class, 'store'])
+        ->middleware('can:create,'.RentalApplication::class)
+        ->name('rental-applications.store');
     Route::view('/admin/dashboard', 'admin-dashboard')
         ->middleware('can:access-admin-dashboard')
         ->name('admin.dashboard');
@@ -27,7 +30,10 @@ Route::middleware(['auth', 'active', 'verified'])->group(function (): void {
     Route::view('/admin/rental-applications', 'admin.rental-applications.index')
         ->middleware('can:access-admin-dashboard')
         ->name('admin.rental-applications.index');
-    Route::get('/documents/rental-contract', [DocumentController::class, 'rentalContract'])->name('documents.rental');
+    Route::get('/documents/rental-contract', [DocumentController::class, 'rentalContractIndex'])->name('documents.rental');
+    Route::get('/documents/rental-contract/{rental}', [DocumentController::class, 'rentalContract'])
+        ->whereNumber('rental')
+        ->name('documents.rental.show');
 });
 
 Route::middleware(['auth', 'active'])->group(function () {
@@ -53,6 +59,9 @@ Route::prefix('api/v1')->name('api.v1.')
             Route::get('/rental-applications/{rentalApplication}', [AdminRentalApplicationController::class, 'show'])
                 ->whereNumber('rentalApplication')
                 ->name('rental-applications.show');
+            Route::patch('/rental-applications/{rentalApplication}/reject', [AdminRentalApplicationController::class, 'reject'])
+                ->whereNumber('rentalApplication')
+                ->name('rental-applications.reject');
         });
     });
 

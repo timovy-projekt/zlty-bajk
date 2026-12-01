@@ -117,11 +117,16 @@
                         <dd class="{{ $valueClass }}" x-text="paymentLabel(application)"></dd>
                     </div>
 
-                    <div x-show="application.rental?.payment?.variable_symbol">
-                        <dt class="{{ $labelClass }}">{{ __('Variabilný symbol') }}</dt>
-                        <dd class="{{ $valueClass }}" x-text="application.rental?.payment?.variable_symbol ?? '—'"></dd>
+                    <div x-show="paymentReferenceLabel(application) !== '—'">
+                        <dt class="{{ $labelClass }}">{{ __('Variabilné symboly') }}</dt>
+                        <dd class="{{ $valueClass }}" x-text="paymentReferenceLabel(application)"></dd>
                     </div>
                 </dl>
+
+                <div x-show="application.rental?.contract_url" class="mt-5 border-t border-gray-100 pt-4 dark:border-gray-700">
+                    <a :href="application.rental?.contract_url" target="_blank" rel="noopener noreferrer"
+                        class="text-sm font-semibold text-brand-600 hover:text-brand-500 dark:text-brand-500">Nájomná zmluva (PDF)</a>
+                </div>
 
                 @if ($admin)
                     <div x-show="application.notes" class="mt-5 border-t border-gray-100 pt-4 dark:border-gray-700">

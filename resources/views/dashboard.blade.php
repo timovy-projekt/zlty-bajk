@@ -22,6 +22,13 @@
                 </p>
             </div>
 
+            @if (session('rental-application-status'))
+                <p role="status" class="text-sm text-gray-700 dark:text-gray-300">{{ session('rental-application-status') }}</p>
+            @endif
+            @if (session('document-status'))
+                <p role="status" class="text-sm text-gray-700 dark:text-gray-300">{{ session('document-status') }}</p>
+            @endif
+
             @if ($activeTab === 'personal-details')
                 <x-card id="personal-details" title="Osobné údaje"
                     description="Vaše kontaktné a adresné údaje uvedené pri registrácii.">
@@ -69,9 +76,9 @@
                     <ul class="divide-y divide-gray-200 dark:divide-gray-700">
                         <li class="flex items-center justify-between py-3">
                             <span class="text-gray-900 dark:text-gray-100">Nájomná zmluva</span>
-                            <a href="{{ route('documents.rental') }}" target="_blank"
+                            <a href="{{ route('documents.rental') }}"
                                 class="text-sm font-semibold text-brand-600 hover:text-brand-500">
-                                Zobraziť PDF
+                                Vybrať prenájom
                             </a>
                         </li>
                         <li class="flex items-center justify-between py-3">
@@ -106,7 +113,7 @@
             @if ($activeTab === 'rental')
                 @php
                     $today = \Illuminate\Support\Carbon::today();
-                    $requestedStart = request('start_date');
+                    $requestedStart = old('start_date', request('start_date'));
                     $rentalStartDate = $today->copy();
 
                     if (is_string($requestedStart)) {
@@ -132,7 +139,11 @@
 
                 <x-card id="rental" title="Nový prenájom bicykla"
                     description="Žiadosť o prenájom bicykla na 1 rok.">
-                    <div class="space-y-6">
+                    <div class="space-y-6" x-data="{ startDate: @js($rentalStartDate->toDateString()), submitting: false }">
+                        <p id="rental-submission-scope" class="text-sm text-gray-600 dark:text-gray-400">
+                            Zatiaľ sa uloží základná žiadosť a čísla OP. Vybraný termín a typ bicykla sa neuchovávajú a rezervácia nevzniká.
+                        </p>
+                        <x-input-error :messages="$errors->get('rental_application')" />
                         <div class="flex flex-wrap items-start gap-6">
 
                             <form method="GET" action="{{ route('dashboard') }}">
@@ -141,8 +152,9 @@
                                 <div>
                                     <x-input-label for="rental_start_date" value="Prenájom od" />
                                     <x-text-input id="rental_start_date" class="block mt-1 w-full" type="date"
-                                        name="start_date" :value="$rentalStartDate->toDateString()"
+                                        name="start_date" :value="$rentalStartDate->toDateString()" x-model="startDate"
                                         min="{{ $today->toDateString() }}" required />
+                                    <x-input-error :messages="$errors->get('start_date')" class="mt-2" />
                                     <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
                                         Môžete zvoliť aj budúci dátum.
                                     </p>
@@ -163,23 +175,28 @@
                             </div>
                         </div>
 
-                        <div class="space-y-6">
+                        <form id="rental-application-form" method="POST" action="{{ route('rental-applications.store') }}"
+                            class="space-y-6" @submit="submitting = true">
+                            @csrf
+                            <input type="hidden" name="start_date" value="{{ $rentalStartDate->toDateString() }}" :value="startDate">
                             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                 <div class="sm:col-span-2">
                                     <x-input-label for="bike_type" value="Typ bicykla" />
                                     <select id="bike_type" name="bike_type" required
                                         class="block mt-1 w-full border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 focus:border-brand-500 dark:focus:border-brand-600 focus:ring-brand-500 dark:focus:ring-brand-600 rounded-md shadow-sm">
-                                        <option value="standard">Štandardný</option>
-                                        <option value="junior">Juniorský (26" kolesá, menší rám)</option>
-                                        <option value="senior">Seniorský (nižší posed)</option>
+                                        <option value="standard" @selected(old('bike_type', 'standard') === 'standard')>Štandardný</option>
+                                        <option value="junior" @selected(old('bike_type') === 'junior')>Juniorský (26" kolesá, menší rám)</option>
+                                        <option value="senior" @selected(old('bike_type') === 'senior')>Seniorský (nižší posed)</option>
                                     </select>
+                                    <x-input-error :messages="$errors->get('bike_type')" class="mt-2" />
                                 </div>
 
                                 <div>
                                     <x-input-label for="id_card" value="Číslo OP" />
                                     <x-text-input id="id_card" class="block mt-1 w-full" type="text"
                                         name="id_card" pattern="^[A-Za-z]{2}[0-9]{6}$"
-                                        placeholder="AB123456" autocomplete="off" required />
+                                        :value="old('id_card', $profile['id_number'])" placeholder="AB123456" autocomplete="off" required />
+                                    <x-input-error :messages="$errors->get('id_card')" class="mt-2" />
                                     <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
                                         Formát: 2 písmená a 6 číslic, napr. AB123456.
                                     </p>
@@ -190,7 +207,8 @@
                                         <x-input-label for="guardian_id_card" value="Číslo OP zákonného zástupcu" />
                                         <x-text-input id="guardian_id_card" class="block mt-1 w-full" type="text"
                                             name="guardian_id_card" pattern="^[A-Za-z]{2}[0-9]{6}$"
-                                            placeholder="AB123456" autocomplete="off" required />
+                                            :value="old('guardian_id_card')" placeholder="AB123456" autocomplete="off" required />
+                                        <x-input-error :messages="$errors->get('guardian_id_card')" class="mt-2" />
                                         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
                                             Povinné pre žiadateľov mladších ako 18 rokov.
                                         </p>
@@ -199,13 +217,9 @@
                             </div>
 
                             <div class="flex flex-wrap items-center gap-3">
-                                <x-primary-button type="button" disabled aria-describedby="rental-submission-unavailable"
-                                    class="cursor-not-allowed opacity-50">Odoslať žiadosť</x-primary-button>
-                                <p id="rental-submission-unavailable" class="text-sm text-gray-600 dark:text-gray-400">
-                                    Odosielanie žiadostí zatiaľ nie je dostupné.
-                                </p>
+                                <x-primary-button type="submit" ::disabled="submitting" aria-describedby="rental-submission-scope">Odoslať žiadosť</x-primary-button>
                             </div>
-                        </div>
+                        </form>
                     </div>
                 </x-card>
             @endif

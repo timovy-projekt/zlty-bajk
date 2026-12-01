@@ -12,16 +12,19 @@
         table.parties td { width: 50%; vertical-align: top; padding: 8px 10px; border: 1px solid #ccc; }
         ol { padding-left: 18px; margin: 4px 0; }
         li { margin-bottom: 4px; }
-        .sign { width: 100%; margin-top: 46px; }
+        .closing { page-break-inside: avoid; }
+        .sign { width: 100%; margin-top: 24px; }
         .sign td { width: 50%; text-align: center; padding-top: 4px; }
         .line { border-top: 1px solid #111; margin: 0 24px; padding-top: 4px; }
-        .note { margin-top: 24px; font-size: 9px; color: #777; text-align: center; }
+        .note { margin-top: 12px; font-size: 9px; color: #777; text-align: center; }
     </style>
 </head>
 <body>
 
     <h1>Nájomná zmluva</h1>
-    <div class="sub">na krátkodobý prenájom bicykla · č. {{ str_pad($user->id, 6, '0', STR_PAD_LEFT) }}</div>
+    <div class="sub">na prenájom bicykla · č. {{ str_pad((string) $rental->id, 6, '0', STR_PAD_LEFT) }}<br>
+        Stav prenájmu: {{ $rentalStatus }}
+    </div>
 
     <table class="parties">
         <tr>
@@ -37,6 +40,7 @@
                 @if($user->street_address){{ $user->street_address }}<br>@endif
                 @if($user->postal_code || $user->city){{ $user->postal_code }} {{ $user->city }}<br>@endif
                 @if($user->date_of_birth)Dátum narodenia: {{ \Illuminate\Support\Carbon::parse($user->date_of_birth)->format('d.m.Y') }}<br>@endif
+                @if($user->id_number)Číslo OP: {{ $user->id_number }}<br>@endif
                 E-mail: {{ $user->email }}
                 @if($user->phone)<br>Telefón: {{ $user->phone }}@endif
             </td>
@@ -45,20 +49,25 @@
 
     <h2>I. Predmet zmluvy</h2>
     <ol>
-        <li>Prenajímateľ prenecháva nájomcovi na dočasné užívanie bicykel: <strong>[typ a označenie bicykla]</strong>, evidenčné číslo <strong>[číslo]</strong>.</li>
+        <li>Prenajímateľ prenecháva nájomcovi na dočasné užívanie bicykel: <strong>{{ $rental->bike->model ?? 'Model neuvedený' }}</strong>, evidenčné číslo <strong>{{ $rental->bike->inventory_number }}</strong>.</li>
         <li>Nájomca sa zaväzuje zaplatiť nájomné a bicykel po skončení nájmu vrátiť v stave zodpovedajúcom bežnému opotrebeniu.</li>
     </ol>
 
     <h2>II. Doba nájmu</h2>
     <ol>
-        <li>Nájom sa dojednáva od <strong>[dátum a čas začiatku]</strong> do <strong>[dátum a čas konca]</strong>.</li>
+        <li>Nájom sa dojednáva od <strong>{{ $rental->starts_at->format('d.m.Y H:i') }}</strong> do <strong>{{ $rental->ends_at->format('d.m.Y H:i') }}</strong>.</li>
         <li>Ak nájomca bicykel nevráti včas, uhradí nájomné aj za čas omeškania.</li>
     </ol>
 
     <h2>III. Nájomné a záloha</h2>
     <ol>
-        <li>Nájomné je <strong>[suma] €</strong> podľa platného cenníka prenajímateľa.</li>
-        <li>Záloha je <strong>[suma] €</strong>. Vráti sa pri vrátení bicykla bez poškodenia.</li>
+        <li>Nájomné podľa vystavených predpisov:
+            <strong>{{ $rentalFeeAmount === null ? 'Neuvedené (chýba platobný predpis)' : str_replace('.', ',', $rentalFeeAmount).' €' }}</strong>.
+        </li>
+        <li>Záloha podľa vystavených predpisov:
+            <strong>{{ $depositAmount === null ? 'Neuvedené (chýba platobný predpis)' : str_replace('.', ',', $depositAmount).' €' }}</strong>.
+            Vráti sa pri vrátení bicykla bez poškodenia.
+        </li>
     </ol>
 
     <h2>IV. Práva a povinnosti nájomcu</h2>
@@ -81,15 +90,18 @@
         <li>Zmluva sa vyhotovuje elektronicky a nadobúda platnosť dňom jej uzavretia.</li>
     </ol>
 
-    <table class="sign">
-        <tr>
-            <td><div class="line">Prenajímateľ</div></td>
-            <td><div class="line">Nájomca</div></td>
-        </tr>
-    </table>
+    <div class="closing">
+        <table class="sign">
+            <tr>
+                <td><div class="line">Prenajímateľ</div></td>
+                <td><div class="line">Nájomca</div></td>
+            </tr>
+        </table>
 
-    <div class="note">
-        Vygenerované dňa {{ now()->format('d.m.Y H:i') }} · Ukážkový dokument pre školský projekt
+        <div class="note">
+            Vygenerované dňa {{ now()->format('d.m.Y H:i') }} · Časové pásmo: {{ config('app.timezone') }}<br>
+            Údaje zákazníka sú z aktuálneho profilu · Ukážkový dokument pre školský projekt
+        </div>
     </div>
 
 </body>

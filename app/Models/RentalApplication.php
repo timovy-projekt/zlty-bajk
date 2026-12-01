@@ -6,6 +6,7 @@ use Database\Factories\RentalApplicationFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class RentalApplication extends Model
 {
@@ -42,6 +43,14 @@ class RentalApplication extends Model
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    /**
+     * @return HasOne<Rental, $this>
+     */
+    public function rental(): HasOne
+    {
+        return $this->hasOne(Rental::class, 'application_id');
     }
 
     /**

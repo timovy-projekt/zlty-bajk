@@ -1,34 +1,29 @@
-# Registrácia a prihlásenie – stav pre tím
+# Backend – stav pre review
 
-Vetva na review: `feature/backend-auth`. Obsahuje zlúčené zmeny kolegov a opravy backendu.
+Pracovná vetva: `feature/backend-admin-dashboard`. Obsahuje zlúčené FE zmeny kolegov, ich demo SQL skript a nadväzujúce backend napojenia.
 
 ## Hotové
 
-- Registrácia, login/logout, zapamätanie prihlásenia, zmena a reset hesla.
-- Overenie e-mailu a zákaznícky/admin dashboard cez spoločný login.
-- Minimálny vek 15 rokov; pri veku 15–17 sa ukladá zákonný zástupca do `user_guardians`.
-- Zástupca musí mať meno, priezvisko, e-mail a dátum narodenia. Checkbox rovnakej adresy preberá adresu zákazníka.
-- OP zákazníka aj zástupcu je voliteľné. Backend ho validuje a ukladá, ak príde v požiadavke; aktuálny formulár nemá polia OP.
-- Formát OP: 2 písmená A–Z/a–z a 6 číslic, napríklad `AB123456`.
-- VOP/GDPR: vyžaduje sa zaškrtnutie oboch checkboxov, bez ukladania histórie.
-- VOP/GDPR PDF sú verejne dostupné z registrácie; nájomná zmluva vyžaduje prihlásenie a overený e-mail.
-- Heslo sa hashuje a ukladá do `users.password`. Zákazník a zástupca sa vytvárajú v jednej transakcii.
+- Registrácia/login/logout, heslá, overenie e-mailu, customer/admin oprávnenia a deaktivácia účtu cez `is_active`.
+- Prehľad a detail žiadostí: zákazník vidí iba svoje, admin všetky. Napojené sú termíny existujúcich prenájmov, bicykle a platobné predpisy vrátane čiastočných úhrad.
+- Čiastočné odoslanie žiadosti: uloží sa vlastník, stav `submitted` a čas podania. OP sa validuje a zapisuje do existujúceho profilu zákazníka a pri neplnoletom jeho zástupcu.
+- Admin vidí údaje na kontrolu zákazníka/zástupcu a môže novú žiadosť zamietnuť. Uloží sa admin a čas rozhodnutia; už posúdenú žiadosť nemožno prepísať.
+- Nájomná zmluva (PDF) sa generuje pre konkrétny existujúci prenájom: zákazník, model/evidenčné číslo bicykla, termín a súčty vystavených predpisov nájomného/zábezpeky. Zrušené predpisy sa nezapočítajú, chýbajúce sumy sú označené ako neuvedené.
+- Zmluvy sú dostupné z prehľadu žiadostí; zákazník otvorí len vlastné, admin všetky. Dokument používa aktuálne údaje, nejde o archivovanú nemennú snímku.
 
-## Zostáva pre nasadenie
+## Čo ešte treba dohodnúť a dopojiť
 
-- Na hostovanej DB zabezpečiť `user_guardians.date_of_birth DATE NOT NULL` podľa novej migrácie `2026_11_07_032019_require_date_of_birth_in_user_guardians_table.php`.
-- Ak existujú zástupcovia bez dátumu narodenia, najprv doplniť ich skutočné údaje; migrácia ich nevymýšľa a pri chýbajúcich dátumoch sa zastaví.
-- E-maily zostávajú v `storage/logs/laravel.log`; reálne doručovanie sa nastaví pri riešení hostingu.
-- Súbeh SQL inštalácie a Laravel migrácií ešte nie je zosúladený. Importované tabuľky a stĺpce sa nesmú vytvoriť druhýkrát.
+- **Termín a typ pri novej žiadosti sa zatiaľ iba validujú, neukladajú sa.** Formulár aj potvrdenie na to upozorňujú. Nevzniká rezervácia ani prenájom. Pri skúšobných žiadostiach treba tieto údaje po rozšírení schémy zadať znova.
+- DB kolega určí uchovanie požadovaného termínu a typu pred pridelením bicykla. `rental_applications` tieto polia nemá; `rentals` už vyžaduje konkrétny `bike_id`.
+- Zosúladiť typy z formulára (`standard`, `junior`, `senior`) s bicyklami v DB. Modely ako Classic/Comfort samy neurčujú tieto kategórie; chýba ich priradenie.
+- Dohodnúť, či konkrétny bicykel vyberá admin alebo sa prideľuje automaticky. Potom dokončiť schválenie, dostupnosť v termíne, pravidlá opakovaných žiadostí a vznik platobných predpisov podľa potvrdených súm. **Tlačidlo Schváliť zostáva vypnuté.**
+- Doplniť PDF predpisu úhrady po potvrdení platobných údajov príjemcu, najmä IBAN.
+- Reálne doručovanie e-mailov sa rieši pri hostingu. Lokálne zostáva `MAIL_MAILER=log`; pri kopírovaní HTML overovacieho odkazu treba dekódovať `&amp;` na `&`.
+- Pred nasadením koordinovať aktuálnu hosted schému a jej inštalačný postup s DB kolegom; nespúšťať naslepo prekrývajúce sa SQL a Laravel migrácie.
 
-Pôvodné SQL skripty kolegu zostali bez zmien. Lokálna DB bola aktualizovaná so zachovaním existujúcich dát; do hostovanej DB sa nezapisovalo.
+## Overenie a skúšanie
 
-## Overenie
-
-- `php artisan test --compact`: 185 testov, 902 assertions, izolovaná SQLite.
-- `php artisan test --compact tests/LocalMysqlAuthenticationTest.php`: 3 scenáre, 132 assertions na lokálnej MySQL. Spúšťať výslovne len pre vývojovú `bajkuj_auth_local`; testy vracajú zápisy späť transakciou a neposielajú skutočné e-maily.
-- Pokryté sú registrácia dospelého/maloletého, adresy zástupcu, overenie e-mailu, login/logout, reset hesla, roly a prístup k dokumentom.
-- Používateľ manuálne potvrdil prihlásenie do existujúceho účtu; celý tok cez UI zatiaľ nie je manuálne overený.
-
-Ďalšia funkčná etapa: zákazník odošle **žiadosť o prenájom** a administrátor
-ju prijme alebo zamietne. Registrácia účtu nemá samostatné admin schvaľovanie.
+- Celý predvolený balík: **354 PHP testov / 1892 assertions**, izolovaná SQLite `:memory:`; **31 JS testov**, Pint a `npm run build` prešli.
+- PDF výstup bol vizuálne skontrolovaný na vymyslených testovacích údajoch.
+- Na zamietnutie vytvoriť zákazníkom novú základnú žiadosť a v admin dashboarde vybrať „Nové“. Existujúce demo žiadosti sú schválené; pri nich skúsiť zmluvu cez „Schválené“ alebo „Všetky“.
+- Pôvodné DB skripty neboli upravené. Demo SQL je od DB kolegu; aplikácia ho neimportuje automaticky. Lokálne dáta, konfigurácia, zálohy, certifikáty a logy nie sú súčasťou tejto publikácie.

@@ -8,6 +8,9 @@ export default function rentalApplications(endpoint) {
         meta: null,
         loading: false,
         error: '',
+        reviewingId: null,
+        reviewError: '',
+        reviewMessage: '',
 
         init() {
             this.load();
@@ -61,6 +64,66 @@ export default function rentalApplications(endpoint) {
                 if (currentRequest === requestNumber) {
                     this.loading = false;
                 }
+            }
+        },
+
+        async reject(application, csrfToken) {
+            if (this.reviewingId !== null || !application.actions?.reject) {
+                return;
+            }
+
+            this.reviewingId = application.id;
+            this.reviewError = '';
+            this.reviewMessage = '';
+
+            try {
+                const result = await fetch(application.actions.reject, {
+                    method: 'PATCH',
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
+                    },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({}),
+                });
+
+                if (!result.ok) {
+                    if (result.status === 401 || result.status === 403) {
+                        this.reviewError = 'Nemáte oprávnenie posúdiť žiadosť alebo vaše prihlásenie vypršalo.';
+                    } else if (result.status === 419) {
+                        this.reviewError = 'Platnosť formulára vypršala. Obnovte stránku a skúste to znova.';
+                    } else if (result.status === 409) {
+                        const conflict = await result.json();
+                        this.reviewError = conflict.message || 'Žiadosť už bola posúdená. Obnovte zoznam žiadostí.';
+                        await this.refreshCurrentPage();
+                    } else {
+                        this.reviewError = 'Žiadosť sa nepodarilo zamietnuť. Skúste to znova.';
+                    }
+
+                    return;
+                }
+
+                const payload = await result.json();
+
+                if (payload.data?.id !== application.id || payload.data.status !== 'rejected') {
+                    throw new Error('Invalid review response');
+                }
+
+                this.reviewMessage = `Žiadosť č. ${application.id} bola zamietnutá.`;
+                await this.refreshCurrentPage();
+            } catch {
+                this.reviewError = 'Žiadosť sa nepodarilo zamietnuť. Skúste to znova.';
+            } finally {
+                this.reviewingId = null;
+            }
+        },
+
+        async refreshCurrentPage() {
+            await this.load(this.currentPage);
+
+            if (this.meta && this.currentPage > this.lastPage) {
+                await this.load(this.lastPage);
             }
         },
 
@@ -128,16 +191,41 @@ export default function rentalApplications(endpoint) {
         },
 
         paymentLabel(application) {
-            const payment = application.rental?.payment;
+            const paymentRequests = application.rental?.payment_requests ?? [];
 
-            if (!payment) {
+            if (paymentRequests.length === 0) {
                 return '—';
             }
 
-            const amount = payment.amount ? `${payment.amount} ${payment.currency ?? 'EUR'}` : '';
-            const state = payment.paid ? 'Uhradené' : 'Neuhradené';
+            const types = {
+                rental_fee: 'Nájomné',
+                deposit: 'Zábezpeka',
+                damage_fee: 'Náhrada škody',
+                other: 'Iná úhrada',
+            };
 
-            return amount ? `${amount} · ${state}` : state;
+            return paymentRequests.map((paymentRequest) => {
+                const currency = paymentRequest.currency ?? 'EUR';
+                let state = paymentRequest.paid ? 'Uhradené' : 'Neuhradené';
+
+                if (paymentRequest.status === 'cancelled') {
+                    state = 'Zrušený predpis';
+                } else if (!paymentRequest.paid && Number(paymentRequest.paid_amount) > 0) {
+                    state = `Čiastočne uhradené (${paymentRequest.paid_amount} ${currency})`;
+                }
+
+                return `${types[paymentRequest.type] ?? 'Úhrada'}: ${paymentRequest.amount} ${currency} · ${state}`;
+            }).join('; ');
+        },
+
+        paymentReferenceLabel(application) {
+            const paymentRequests = application.rental?.payment_requests ?? [];
+
+            return paymentRequests
+                .filter((paymentRequest) => paymentRequest.status !== 'cancelled')
+                .map((paymentRequest) => paymentRequest.payment_reference)
+                .filter(Boolean)
+                .join(', ') || '—';
         },
 
         customerLabel(application) {

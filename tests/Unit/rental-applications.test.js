@@ -112,18 +112,153 @@ test('admin and shared views can format status, dates and optional rental inform
             starts_at: '2026-12-01T10:15:00Z',
             ends_at: '2027-12-01T10:15:00Z',
             bike: { inventory_number: 'B-001', model: 'City Bike' },
-            payment: { amount: '30.00', currency: 'EUR', paid: false },
+            payment_requests: [{ type: 'rental_fee', amount: '30.00', currency: 'EUR', status: 'issued', paid_amount: '0.00', paid: false }],
         },
     };
 
     assert.equal(list.statusLabel('submitted'), 'Nová');
     assert.equal(list.customerLabel(application), 'Ján Novák');
     assert.equal(list.bikeLabel(application), 'B-001 (City Bike)');
-    assert.equal(list.paymentLabel(application), '30.00 EUR · Neuhradené');
+    assert.equal(list.paymentLabel(application), 'Nájomné: 30.00 EUR · Neuhradené');
     assert.match(list.termLabel(application), /2026.*–.*2027/);
     assert.equal(list.termLabel(application).includes(':'), false);
     assert.equal(list.formatDate(application.rental.starts_at).includes(':'), true);
     assert.equal(list.formatDate(application.rental.starts_at, false).includes(':'), false);
     assert.equal(list.formatDate(null), 'Neuvedené');
     assert.equal(list.formatDate('invalid-date'), 'Neplatný dátum');
+});
+
+test('payment labels show every request including partial and cancelled payments and preserve variable symbols', () => {
+    const list = rentalApplications(endpoint);
+    const application = {
+        rental: {
+            payment_requests: [
+                { type: 'deposit', amount: '50.00', currency: 'EUR', status: 'issued', paid_amount: '50.00', paid: true, payment_reference: '0000000123' },
+                { type: 'rental_fee', amount: '15.00', currency: 'EUR', status: 'issued', paid_amount: '5.00', paid: false, payment_reference: '0000000124' },
+                { type: 'damage_fee', amount: '10.00', currency: 'EUR', status: 'cancelled', paid_amount: '0.00', paid: false, payment_reference: '0000000125' },
+            ],
+        },
+    };
+
+    assert.equal(list.paymentLabel(application), 'Zábezpeka: 50.00 EUR · Uhradené; Nájomné: 15.00 EUR · Čiastočne uhradené (5.00 EUR); Náhrada škody: 10.00 EUR · Zrušený predpis');
+    assert.equal(list.paymentReferenceLabel(application), '0000000123, 0000000124');
+    assert.equal(list.paymentLabel({ rental: { payment_requests: [] } }), '—');
+    assert.equal(list.paymentReferenceLabel({ rental: null }), '—');
+});
+
+test('rejects an application with csrf protection and reloads the filtered list', async (t) => {
+    const application = { id: 7, actions: { reject: `${endpoint}/7/reject` } };
+    const calls = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        calls.push({ url, options });
+
+        return options.method === 'PATCH'
+            ? { ok: true, json: async () => ({ data: { id: 7, status: 'rejected' } }) }
+            : response([], { total: 0, current_page: 1, last_page: 1 });
+    });
+    const list = rentalApplications(endpoint);
+
+    await list.reject(application, 'test-csrf');
+
+    assert.equal(calls[0].url, application.actions.reject);
+    assert.equal(calls[0].options.method, 'PATCH');
+    assert.equal(calls[0].options.headers['X-CSRF-TOKEN'], 'test-csrf');
+    assert.equal(calls[0].options.credentials, 'same-origin');
+    assert.equal(calls[1].url.searchParams.get('status'), 'submitted');
+    assert.match(list.reviewMessage, /7.*zamietnutá/);
+    assert.equal(list.reviewError, '');
+    assert.equal(list.reviewingId, null);
+    assert.deepEqual(list.applications, []);
+});
+
+test('reject prevents another review while a request is pending', async (t) => {
+    let finish;
+    const pending = new Promise((resolve) => { finish = resolve; });
+    const fetchMock = t.mock.method(globalThis, 'fetch', () => pending);
+    const application = { id: 7, actions: { reject: `${endpoint}/7/reject` } };
+    const list = rentalApplications(endpoint);
+
+    const first = list.reject(application, 'test-csrf');
+    await list.reject(application, 'test-csrf');
+
+    assert.equal(fetchMock.mock.callCount(), 1);
+    assert.equal(list.reviewingId, 7);
+
+    finish({ ok: false, status: 403 });
+    await first;
+
+    assert.equal(list.reviewingId, null);
+    assert.match(list.reviewError, /oprávnenie/);
+});
+
+test('review reports session expiry and never displays internal server errors', async (t) => {
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 419 }));
+    const application = { id: 7, actions: { reject: `${endpoint}/7/reject` } };
+    const list = rentalApplications(endpoint);
+    list.applications = [application];
+
+    await list.reject(application, 'expired-csrf');
+    assert.match(list.reviewError, /Obnovte stránku/);
+    assert.equal(list.reviewMessage, '');
+    assert.deepEqual(list.applications, [application]);
+
+    fetchMock.mock.mockImplementation(async () => ({ ok: false, status: 500, json: async () => ({ message: 'INTERNAL DATABASE DETAILS' }) }));
+    await list.reject(application, 'test-csrf');
+    assert.equal(list.reviewError.includes('INTERNAL'), false);
+    assert.equal(list.reviewMessage, '');
+
+    fetchMock.mock.mockImplementation(async () => { throw new TypeError('Network failure'); });
+    await list.reject(application, 'test-csrf');
+    assert.match(list.reviewError, /nepodarilo zamietnuť/);
+    assert.equal(list.reviewingId, null);
+});
+
+test('conflicting reviews show the server message and refresh the current decision', async (t) => {
+    const fetchMock = t.mock.method(globalThis, 'fetch', async (url, options) => options.method === 'PATCH'
+        ? { ok: false, status: 409, json: async () => ({ message: 'Žiadosť už bola posúdená.' }) }
+        : response([{ id: 7, status: 'rejected', actions: { reject: null } }], { total: 1, current_page: 1, last_page: 1 }));
+    const list = rentalApplications(endpoint);
+    list.status = '';
+
+    await list.reject({ id: 7, actions: { reject: `${endpoint}/7/reject` } }, 'test-csrf');
+
+    assert.equal(fetchMock.mock.callCount(), 2);
+    assert.equal(list.reviewError, 'Žiadosť už bola posúdená.');
+    assert.equal(list.reviewMessage, '');
+    assert.equal(list.applications[0].status, 'rejected');
+});
+
+test('review returns to the last available page after the last row is removed', async (t) => {
+    const pages = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        if (options.method === 'PATCH') {
+            return { ok: true, json: async () => ({ data: { id: 7, status: 'rejected' } }) };
+        }
+
+        const page = Number(url.searchParams.get('page'));
+        pages.push(page);
+
+        return response(page === 1 ? [{ id: 1 }] : [], { total: 10, current_page: page, last_page: 1 });
+    });
+    const list = rentalApplications(endpoint);
+    list.meta = { total: 11, current_page: 2, last_page: 2 };
+
+    await list.reject({ id: 7, actions: { reject: `${endpoint}/7/reject` } }, 'test-csrf');
+
+    assert.deepEqual(pages, [2, 1]);
+    assert.equal(list.currentPage, 1);
+    assert.deepEqual(list.applications, [{ id: 1 }]);
+});
+
+test('missing action permissions and malformed success responses cannot report a rejection', async (t) => {
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => ({ data: { id: 8, status: 'rejected' } }) }));
+    const list = rentalApplications(endpoint);
+
+    await list.reject({ id: 7, actions: { reject: null } }, 'test-csrf');
+    assert.equal(fetchMock.mock.callCount(), 0);
+
+    await list.reject({ id: 7, actions: { reject: `${endpoint}/7/reject` } }, 'test-csrf');
+    assert.equal(fetchMock.mock.callCount(), 1);
+    assert.equal(list.reviewMessage, '');
+    assert.match(list.reviewError, /nepodarilo zamietnuť/);
 });

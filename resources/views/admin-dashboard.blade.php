@@ -40,6 +40,11 @@
             </x-card>
 
             <noscript><p class="text-sm text-red-700 dark:text-red-400">Na zobrazenie žiadostí je potrebný JavaScript.</p></noscript>
+            @if (session('document-status'))
+                <p role="status" class="text-sm text-gray-700 dark:text-gray-300">{{ session('document-status') }}</p>
+            @endif
+            <p x-cloak x-show="reviewMessage" x-text="reviewMessage" role="status" class="text-sm text-gray-700 dark:text-gray-300"></p>
+            <p x-cloak x-show="reviewError" x-text="reviewError" role="alert" class="text-sm text-red-700 dark:text-red-400"></p>
             <p x-cloak x-show="loading" role="status" class="text-sm text-gray-600 dark:text-gray-400">Načítavajú sa žiadosti…</p>
             <div x-cloak x-show="error" role="alert" class="text-sm text-red-700 dark:text-red-400">
                 <p x-text="error"></p>
@@ -74,15 +79,36 @@
                             </div>
                             <div>
                                 <dt class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">Obdobie prenájmu</dt>
-                                <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">Údaj nedostupný</dd>
+                                <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100" x-text="termLabel(application)"></dd>
                             </div>
                             <div>
                                 <dt class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">Bicykel</dt>
-                                <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">Údaj nedostupný</dd>
+                                <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100" x-text="bikeLabel(application)"></dd>
                             </div>
                             <div>
                                 <dt class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">Platba</dt>
-                                <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">Údaj nedostupný</dd>
+                                <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100" x-text="paymentLabel(application)"></dd>
+                            </div>
+                            <div>
+                                <dt class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">Dátum narodenia zákazníka</dt>
+                                <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100" x-text="formatDate(application.review_details?.date_of_birth, false)"></dd>
+                            </div>
+                            <div>
+                                <dt class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">Číslo OP zákazníka</dt>
+                                <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100" x-text="application.review_details?.id_number || 'Neuvedené'"></dd>
+                            </div>
+                            <div>
+                                <dt class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">Stav účtu zákazníka</dt>
+                                <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100" x-text="application.review_details?.is_active ? 'Aktívny' : 'Neaktívny'"></dd>
+                            </div>
+                            <div x-show="application.review_details?.guardian">
+                                <dt class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">Zákonný zástupca</dt>
+                                <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">
+                                    <span x-text="[application.review_details?.guardian?.first_name, application.review_details?.guardian?.last_name].filter(Boolean).join(' ')"></span><br>
+                                    Narodenie: <span x-text="formatDate(application.review_details?.guardian?.date_of_birth, false)"></span><br>
+                                    Číslo OP: <span x-text="application.review_details?.guardian?.id_number || 'Neuvedené'"></span><br>
+                                    <span x-text="application.review_details?.guardian?.email"></span>
+                                </dd>
                             </div>
                             <div x-show="application.notes">
                                 <dt class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">Poznámka</dt>
@@ -92,10 +118,13 @@
 
                         <div class="mt-5 border-t border-gray-100 pt-4 dark:border-gray-700">
                             <div class="flex flex-wrap gap-3">
+                                <a x-show="application.rental?.contract_url" :href="application.rental?.contract_url"
+                                    target="_blank" rel="noopener noreferrer" class="text-sm font-semibold text-brand-600 hover:text-brand-500 dark:text-brand-500">Nájomná zmluva (PDF)</a>
                                 <x-primary-button type="button" disabled class="cursor-not-allowed opacity-50">Schváliť</x-primary-button>
-                                <x-secondary-button type="button" disabled class="cursor-not-allowed opacity-50">Zamietnuť</x-secondary-button>
+                                <x-secondary-button type="button" :data-csrf-token="csrf_token()" @click="reject(application, $el.dataset.csrfToken)"
+                                    ::disabled="reviewingId !== null || !application.actions?.reject">Zamietnuť</x-secondary-button>
                             </div>
-                            <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">Schválenie a zamietnutie zatiaľ nie je dostupné.</p>
+                            <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">Schválenie bude dostupné po doplnení termínu a výbere bicykla.</p>
                         </div>
                     </x-card>
                 </template>

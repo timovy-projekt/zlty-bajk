@@ -31,4 +31,62 @@ abstract class TestCase extends BaseTestCase
             $table->index(['status', 'submitted_at'], 'ix_applications_status_submitted');
         });
     }
+
+    protected function createRentalDetailsTables(): void
+    {
+        if (config('database.default') !== 'sqlite'
+            || config('database.connections.sqlite.database') !== ':memory:') {
+            throw new RuntimeException('Rental detail tests require in-memory SQLite.');
+        }
+
+        Schema::create('bikes', function (Blueprint $table): void {
+            $table->id();
+            $table->string('inventory_number', 50)->unique();
+            $table->string('serial_number', 100)->nullable()->unique();
+            $table->string('model', 150)->nullable();
+            $table->string('status', 20)->default('ready');
+            $table->text('notes')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('rentals', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('application_id')->unique();
+            $table->foreignId('user_id')->constrained('users');
+            $table->foreign(['application_id', 'user_id'])->references(['id', 'user_id'])->on('rental_applications');
+            $table->foreignId('bike_id')->constrained('bikes');
+            $table->string('status', 20)->default('reserved');
+            $table->dateTime('starts_at');
+            $table->dateTime('ends_at');
+            $table->dateTime('handed_over_at')->nullable();
+            $table->dateTime('returned_at')->nullable();
+            $table->text('notes')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('payment_requests', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('rental_id')->constrained('rentals');
+            $table->string('type', 30);
+            $table->decimal('amount', 10, 2);
+            $table->char('currency', 3)->default('EUR');
+            $table->date('due_date');
+            $table->string('payment_reference', 10)->unique();
+            $table->string('status', 20)->default('issued');
+            $table->string('description')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('payments', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('payment_request_id')->constrained('payment_requests');
+            $table->decimal('amount', 10, 2);
+            $table->dateTime('paid_at');
+            $table->string('method', 20)->default('bank_transfer');
+            $table->string('bank_reference')->nullable();
+            $table->foreignId('recorded_by')->nullable()->constrained('users');
+            $table->text('notes')->nullable();
+            $table->timestamps();
+        });
+    }
 }
