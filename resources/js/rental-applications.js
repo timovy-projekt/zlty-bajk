@@ -1,79 +1,74 @@
-/**
- * Zoznam žiadostí o prenájom načítaný z JSON API.
- *
- * Používa sa pre zákazníka (/api/v1/rental-applications)
- * aj pre admina (/api/v1/admin/rental-applications).
- *
- * Polia `rental` (bicykel, termín, úhrada) API zatiaľ neposiela.
- * UI pre ne zobrazuje „—“ a začne ich ukazovať automaticky,
- * keď ich backend doplní v tvare:
- *
- * rental: {
- *     starts_at, ends_at, status,
- *     bike: { inventory_number, model },
- *     payment: { amount, currency, due_date, variable_symbol, paid },
- * }
- */
 export default function rentalApplications(endpoint) {
+    let requestNumber = 0;
+
     return {
-        endpoint,
+        status: 'submitted',
+        perPage: 10,
         applications: [],
         meta: null,
-        status: '',
-        perPage: 20,
         loading: false,
-        error: null,
+        error: '',
 
         init() {
-            this.load(1);
+            this.load();
         },
 
         async load(page = 1) {
-            this.loading = true;
-            this.error = null;
+            const currentRequest = ++requestNumber;
+            const url = new URL(endpoint);
+            url.searchParams.set('per_page', this.perPage);
+            url.searchParams.set('page', page);
 
-            const params = new URLSearchParams({ page: String(page), per_page: String(this.perPage) });
-
-            if (this.status !== '') {
-                params.set('status', this.status);
+            if (this.status) {
+                url.searchParams.set('status', this.status);
             }
 
+            this.loading = true;
+            this.error = '';
+            this.applications = [];
+            this.meta = null;
+
             try {
-                const response = await fetch(`${this.endpoint}?${params.toString()}`, {
-                    headers: {
-                        Accept: 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest',
-                    },
+                const response = await fetch(url, {
+                    headers: { Accept: 'application/json' },
                     credentials: 'same-origin',
                 });
 
                 if (!response.ok) {
-                    throw new Error(
-                        response.status === 401 || response.status === 403
-                            ? 'Na zobrazenie žiadostí nemáte oprávnenie.'
-                            : 'Žiadosti sa nepodarilo načítať.',
-                    );
+                    throw new Error(response.status === 401 || response.status === 403
+                        ? 'Nemáte oprávnenie zobraziť žiadosti alebo vaše prihlásenie vypršalo.'
+                        : 'Žiadosti sa nepodarilo načítať. Skúste to znova.');
                 }
 
-                const payload = await response.json();
+                const result = await response.json();
 
-                this.applications = payload.data ?? [];
-                this.meta = payload.meta ?? null;
-            } catch (exception) {
-                this.applications = [];
-                this.meta = null;
-                this.error = exception instanceof Error && exception.message
-                    ? exception.message
-                    : 'Žiadosti sa nepodarilo načítať.';
+                if (!Array.isArray(result.data) || !result.meta || !Number.isInteger(result.meta.total)
+                    || !Number.isInteger(result.meta.current_page) || !Number.isInteger(result.meta.last_page)) {
+                    throw new Error('Server vrátil neplatné údaje o žiadostiach.');
+                }
+
+                if (currentRequest === requestNumber) {
+                    this.applications = result.data;
+                    this.meta = result.meta;
+                }
+            } catch (error) {
+                if (currentRequest === requestNumber) {
+                    this.error = error instanceof Error && !(error instanceof TypeError) && !(error instanceof SyntaxError) && error.message
+                        ? error.message
+                        : 'Žiadosti sa nepodarilo načítať. Skúste to znova.';
+                }
             } finally {
-                this.loading = false;
+                if (currentRequest === requestNumber) {
+                    this.loading = false;
+                }
             }
         },
 
         resetFilters() {
             this.status = '';
             this.perPage = 20;
-            this.load(1);
+
+            return this.load(1);
         },
 
         get currentPage() {
@@ -88,21 +83,28 @@ export default function rentalApplications(endpoint) {
             return this.meta?.total ?? 0;
         },
 
-        formatDate(value, withTime = false) {
+        statusLabel(status) {
+            return {
+                submitted: 'Nová',
+                approved: 'Schválená',
+                rejected: 'Zamietnutá',
+                cancelled: 'Zrušená',
+            }[status] ?? status;
+        },
+
+        formatDate(value, withTime = true) {
             if (!value) {
-                return '—';
+                return 'Neuvedené';
             }
 
             const date = new Date(value);
 
-            if (Number.isNaN(date.getTime())) {
-                return '—';
-            }
-
-            const pad = (number) => String(number).padStart(2, '0');
-            const formatted = `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`;
-
-            return withTime ? `${formatted} ${pad(date.getHours())}:${pad(date.getMinutes())}` : formatted;
+            return Number.isNaN(date.getTime())
+                ? 'Neplatný dátum'
+                : new Intl.DateTimeFormat('sk-SK', {
+                    dateStyle: 'medium',
+                    timeStyle: withTime ? 'short' : undefined,
+                }).format(date);
         },
 
         bikeLabel(application) {
@@ -122,7 +124,7 @@ export default function rentalApplications(endpoint) {
                 return '—';
             }
 
-            return `${this.formatDate(rental.starts_at)} – ${this.formatDate(rental.ends_at)}`;
+            return `${this.formatDate(rental.starts_at, false)} – ${this.formatDate(rental.ends_at, false)}`;
         },
 
         paymentLabel(application) {
