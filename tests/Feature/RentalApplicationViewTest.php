@@ -37,18 +37,40 @@ test('customers see their applications tab wired to the customer api', function 
         ->assertDontSee(route('api.v1.admin.rental-applications.index'), false);
 });
 
-test('the admin rejection button renders its csrf token and a processed click handler', function (): void {
+test('application views render requested term and bike type bindings separately from the rental term', function (string $routeName): void {
+    $user = $routeName === 'dashboard' ? User::factory()->create() : User::factory()->admin()->create();
+    $response = $this->actingAs($user)
+        ->get(route($routeName, $routeName === 'dashboard' ? ['tab' => 'applications'] : []))
+        ->assertOk()
+        ->assertSee('Požadovaný termín')
+        ->assertSee('Požadovaný typ bicykla');
+    $document = HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
+    $template = $document->querySelector('template[x-for]');
+    $card = HTMLDocument::createFromString('<meta charset="utf-8">'.$template->innerHTML, LIBXML_NOERROR);
+
+    expect($card->querySelector('dd[x-text="requestedTermLabel(application)"]'))->not->toBeNull()
+        ->and($card->querySelector('dd[x-text="requestedBikeTypeLabel(application)"]'))->not->toBeNull()
+        ->and($card->querySelector('dd[x-text="termLabel(application)"]'))->not->toBeNull();
+})->with(['dashboard', 'admin.dashboard', 'admin.rental-applications.index']);
+
+test('admin decision buttons render their csrf token and processed click handlers', function (string $label, string $method): void {
     $admin = User::factory()->admin()->create();
     $response = $this->actingAs($admin)->get(route('admin.dashboard'))->assertOk();
     $document = HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
     $template = $document->querySelector('template[x-for]');
     $card = HTMLDocument::createFromString('<meta charset="utf-8">'.$template->innerHTML, LIBXML_NOERROR);
     $button = collect($card->querySelectorAll('button'))->first(
-        fn (Element $element): bool => trim($element->textContent) === 'Zamietnuť',
+        fn (Element $element): bool => trim($element->textContent) === $label,
     );
 
     expect($button)->not->toBeNull()
         ->and($button->getAttribute('@click'))->not->toBeEmpty()
         ->and($button->getAttribute('@click'))->not->toContain('@js(')
+        ->and($button->getAttribute('@click'))->toBe($method.'(application, $el.dataset.csrfToken)')
+        ->and($button->hasAttribute('disabled'))->toBeFalse()
+        ->and($button->getAttribute(':disabled'))->toContain('application.actions?.'.$method)
         ->and($button->getAttribute('data-csrf-token'))->toBe(csrf_token());
-});
+})->with([
+    'reject' => ['Zamietnuť', 'reject'],
+    'approve' => ['Schváliť', 'approve'],
+]);

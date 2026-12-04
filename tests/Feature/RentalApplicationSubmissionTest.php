@@ -1,8 +1,10 @@
 <?php
 
+use App\Models\Bike;
 use App\Models\RentalApplication;
 use App\Models\User;
 use App\Models\UserGuardian;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 
@@ -10,6 +12,10 @@ beforeEach(function (): void {
     $this->createRentalApplicationsTable();
     $this->createRentalDetailsTables();
     $this->travelTo(now()->setDate(2026, 12, 1)->setTime(12, 0));
+
+    foreach (['standard', 'junior', 'senior'] as $bikeType) {
+        Bike::factory()->create(['bike_type' => $bikeType]);
+    }
 });
 
 /**
@@ -25,7 +31,7 @@ function rentalSubmissionData(array $overrides = []): array
     ], $overrides);
 }
 
-test('a verified customer submits a basic application without creating a reservation', function (): void {
+test('a verified customer submits the requested rental details without creating a reservation', function (): void {
     $customer = User::factory()->create(['date_of_birth' => '1990-01-15']);
     $otherCustomer = User::factory()->create(['id_number' => 'CD987654']);
 
@@ -37,11 +43,12 @@ test('a verified customer submits a basic application without creating a reserva
             'reviewed_at' => '2026-12-01',
             'reviewed_by' => $otherCustomer->id,
             'notes' => 'Forged review',
+            'end_date' => '2099-12-31',
             'ends_at' => '2099-12-31',
         ]))
         ->assertSessionHasNoErrors()
         ->assertRedirect(route('dashboard', ['tab' => 'applications']))
-        ->assertSessionHas('rental-application-status', fn (string $message): bool => str_contains($message, 'Termín a typ bicykla zatiaľ neboli uložené'));
+        ->assertSessionHas('rental-application-status', fn (string $message): bool => str_contains($message, 'bola uložená s vybraným termínom a typom bicykla'));
 
     $application = RentalApplication::query()->sole();
 
@@ -51,7 +58,10 @@ test('a verified customer submits a basic application without creating a reserva
         ->and($application->reviewed_by)->toBeNull()
         ->and($application->reviewed_at)->toBeNull()
         ->and($application->notes)->toBeNull()
-        ->and($application->getAttributes())->not->toHaveKeys(['start_date', 'bike_type', 'ends_at'])
+        ->and($application->start_date->toDateString())->toBe('2026-12-02')
+        ->and($application->end_date->toDateString())->toBe('2027-12-02')
+        ->and($application->bike_type)->toBe('standard')
+        ->and($application->getAttributes())->not->toHaveKey('ends_at')
         ->and($customer->fresh()->id_number)->toBe('AB123456')
         ->and($otherCustomer->fresh()->id_number)->toBe('CD987654');
 
@@ -61,13 +71,66 @@ test('a verified customer submits a basic application without creating a reserva
 
     $this->get(route('dashboard', ['tab' => 'applications']))
         ->assertOk()
-        ->assertSee('rezervácia nevznikla');
+        ->assertSee('rezervácia zatiaľ nevznikla')
+        ->assertDontSee('Termín a typ bicykla zatiaľ neboli uložené');
 
     $this->getJson(route('api.v1.rental-applications.index'))
         ->assertOk()
         ->assertJsonPath('data.0.id', $application->id)
+        ->assertJsonPath('data.0.start_date', '2026-12-02')
+        ->assertJsonPath('data.0.end_date', '2027-12-02')
+        ->assertJsonPath('data.0.bike_type', 'standard')
         ->assertJsonPath('data.0.rental', null);
 });
+
+test('requested dates are stored with an end exactly 365 days after the start', function (string $startDate, string $endDate): void {
+    $customer = User::factory()->create(['date_of_birth' => '1990-01-15']);
+
+    $this->actingAs($customer)
+        ->post(route('rental-applications.store'), rentalSubmissionData(['start_date' => $startDate]))
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('dashboard', ['tab' => 'applications']));
+
+    $this->assertDatabaseHas('rental_applications', [
+        'user_id' => $customer->id,
+        'bike_type' => 'standard',
+        'status' => 'submitted',
+    ]);
+
+    $application = $customer->rentalApplications()->sole();
+
+    expect($application->start_date)->toBeInstanceOf(CarbonInterface::class)
+        ->and($application->end_date)->toBeInstanceOf(CarbonInterface::class)
+        ->and($application->start_date->toDateString())->toBe($startDate)
+        ->and($application->end_date->toDateString())->toBe($endDate);
+
+    $this->assertDatabaseCount('rentals', 0);
+})->with([
+    'starts today' => ['2026-12-01', '2027-12-01'],
+    'crosses a leap day' => ['2027-03-01', '2028-02-29'],
+    'starts on a leap day' => ['2028-02-29', '2029-02-28'],
+    'crosses a leap year end' => ['2027-12-31', '2028-12-30'],
+    'latest supported start date' => ['9998-12-31', '9999-12-31'],
+]);
+
+test('each supported bike type is stored on the application', function (string $bikeType): void {
+    $customer = User::factory()->create(['date_of_birth' => '1990-01-15']);
+
+    $this->actingAs($customer)
+        ->post(route('rental-applications.store'), rentalSubmissionData(['bike_type' => $bikeType]))
+        ->assertSessionHasNoErrors()
+        ->assertRedirect();
+
+    $this->assertDatabaseHas('rental_applications', [
+        'user_id' => $customer->id,
+        'bike_type' => $bikeType,
+    ]);
+
+    $application = $customer->rentalApplications()->sole();
+
+    expect($application->start_date->toDateString())->toBe('2026-12-02')
+        ->and($application->end_date->toDateString())->toBe('2027-12-02');
+})->with(['standard', 'junior', 'senior']);
 
 test('a minor submits with an existing guardian and saves both identity numbers', function (): void {
     $guardian = UserGuardian::factory()->create(['id_number' => 'CD000001']);
@@ -231,7 +294,7 @@ test('a failed application insert rolls back both customer and guardian identity
         ->and($guardian->fresh()->id_number)->toBe('BB000002');
 });
 
-test('validation errors return to the existing form with its values and partial-storage notice', function (): void {
+test('validation errors return to the existing form with its values and reservation notice', function (): void {
     $customer = User::factory()->create(['date_of_birth' => '1990-01-15']);
     $formUrl = route('dashboard', ['tab' => 'rental']);
 
@@ -248,7 +311,109 @@ test('validation errors return to the existing form with its values and partial-
         ->assertSee(route('rental-applications.store'), false)
         ->assertSee('name="_token"', false)
         ->assertSee('Číslo OP musí obsahovať dve písmená a šesť číslic.')
-        ->assertSee('Vybraný termín a typ bicykla sa neuchovávajú')
+        ->assertSee('Vybraný termín a typ bicykla sa uložia do žiadosti.')
+        ->assertSee('Odoslaním žiadosti sa bicykel ešte nerezervuje.')
         ->assertSee('value="incorrect"', false)
         ->assertDontSee('Odosielanie žiadostí zatiaľ nie je dostupné.');
+});
+
+test('a customer cannot submit a second pending application', function (): void {
+    $customer = User::factory()->create([
+        'date_of_birth' => '1990-01-15',
+    ]);
+
+    RentalApplication::factory()->for($customer)->create([
+        'status' => RentalApplication::STATUS_SUBMITTED,
+    ]);
+
+    $this->actingAs($customer)
+        ->post(route('rental-applications.store'), rentalSubmissionData())
+        ->assertSessionHasErrors('rental_application');
+
+    $this->assertDatabaseCount('rental_applications', 1);
+
+    expect($customer->fresh()->id_number)->toBeNull();
+});
+
+test('a customer can submit after a decision', function (string $status): void {
+    $customer = User::factory()->create(['date_of_birth' => '1990-01-15']);
+    $previous = RentalApplication::factory()->for($customer)->create(['status' => $status]);
+
+    $this->actingAs($customer)
+        ->get(route('dashboard', ['tab' => 'rental']))
+        ->assertOk()
+        ->assertViewHas('hasPendingRentalApplication', false)
+        ->assertSee('id="rental-application-form"', false);
+
+    $this->post(route('rental-applications.store'), rentalSubmissionData())
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('dashboard', ['tab' => 'applications']));
+
+    $this->assertDatabaseCount('rental_applications', 2);
+    expect($previous->fresh()->status)->toBe($status)
+        ->and($customer->rentalApplications()->where('status', RentalApplication::STATUS_SUBMITTED)->count())->toBe(1);
+})->with([
+    RentalApplication::STATUS_APPROVED,
+    RentalApplication::STATUS_REJECTED,
+]);
+
+test('another customers pending application does not block the form or submission', function (): void {
+    $otherApplication = RentalApplication::factory()->create();
+    $customer = User::factory()->create(['date_of_birth' => '1990-01-15']);
+
+    $this->actingAs($customer)
+        ->get(route('dashboard', ['tab' => 'rental']))
+        ->assertOk()
+        ->assertViewHas('hasPendingRentalApplication', false)
+        ->assertSee('id="rental-application-form"', false)
+        ->assertDontSee($otherApplication->user->email);
+
+    $this->post(route('rental-applications.store'), rentalSubmissionData())
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('dashboard', ['tab' => 'applications']));
+
+    $this->assertDatabaseCount('rental_applications', 2);
+    $this->assertDatabaseHas('rental_applications', ['user_id' => $customer->id, 'status' => 'submitted']);
+    expect($otherApplication->fresh()->status)->toBe('submitted');
+});
+
+test('a pending application replaces the submission form with a waiting notice and an applications link', function (): void {
+    $application = RentalApplication::factory()->create();
+
+    $this->actingAs($application->user)
+        ->get(route('dashboard', ['tab' => 'rental']))
+        ->assertOk()
+        ->assertViewHas('hasPendingRentalApplication', true)
+        ->assertSee('Už máte nevybavenú žiadosť.')
+        ->assertSee('href="'.route('dashboard', ['tab' => 'applications']).'"', false)
+        ->assertDontSee('id="rental-application-form"', false)
+        ->assertDontSee('name="id_card"', false);
+});
+
+test('administrator rejection releases the pending limit and restores the submission form', function (): void {
+    $customer = User::factory()->create(['date_of_birth' => '1990-01-15']);
+    $application = RentalApplication::factory()->for($customer)->create();
+    $admin = User::factory()->admin()->create();
+
+    $this->actingAs($customer)
+        ->postJson(route('rental-applications.store'), rentalSubmissionData())
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('rental_application');
+
+    $this->actingAs($admin)
+        ->patchJson(route('api.v1.admin.rental-applications.reject', $application))
+        ->assertOk();
+
+    $this->actingAs($customer)
+        ->get(route('dashboard', ['tab' => 'rental']))
+        ->assertOk()
+        ->assertViewHas('hasPendingRentalApplication', false)
+        ->assertSee('id="rental-application-form"', false);
+
+    $this->postJson(route('rental-applications.store'), rentalSubmissionData())
+        ->assertRedirect(route('dashboard', ['tab' => 'applications']));
+
+    $this->assertDatabaseCount('rental_applications', 2);
+    expect($application->fresh()->status)->toBe('rejected')
+        ->and($customer->rentalApplications()->where('status', RentalApplication::STATUS_SUBMITTED)->count())->toBe(1);
 });

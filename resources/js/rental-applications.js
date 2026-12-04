@@ -68,16 +68,31 @@ export default function rentalApplications(endpoint) {
         },
 
         async reject(application, csrfToken) {
-            if (this.reviewingId !== null || !application.actions?.reject) {
+            return this.review(application, csrfToken, 'reject');
+        },
+
+        async approve(application, csrfToken) {
+            return this.review(application, csrfToken, 'approve');
+        },
+
+        async review(application, csrfToken, action) {
+            const decisions = {
+                approve: { status: 'approved', message: 'schválená', verb: 'schváliť' },
+                reject: { status: 'rejected', message: 'zamietnutá', verb: 'zamietnuť' },
+            };
+
+            if (!Object.hasOwn(decisions, action) || this.reviewingId !== null || !application.actions?.[action]) {
                 return;
             }
 
+            const decision = decisions[action];
+            const failureMessage = `Žiadosť sa nepodarilo ${decision.verb}. Skúste to znova.`;
             this.reviewingId = application.id;
             this.reviewError = '';
             this.reviewMessage = '';
 
             try {
-                const result = await fetch(application.actions.reject, {
+                const result = await fetch(application.actions[action], {
                     method: 'PATCH',
                     headers: {
                         Accept: 'application/json',
@@ -98,7 +113,7 @@ export default function rentalApplications(endpoint) {
                         this.reviewError = conflict.message || 'Žiadosť už bola posúdená. Obnovte zoznam žiadostí.';
                         await this.refreshCurrentPage();
                     } else {
-                        this.reviewError = 'Žiadosť sa nepodarilo zamietnuť. Skúste to znova.';
+                        this.reviewError = failureMessage;
                     }
 
                     return;
@@ -106,14 +121,16 @@ export default function rentalApplications(endpoint) {
 
                 const payload = await result.json();
 
-                if (payload.data?.id !== application.id || payload.data.status !== 'rejected') {
+                if (payload.data?.id !== application.id || payload.data.status !== decision.status
+                    || (action === 'approve' && (!Number.isInteger(payload.data.rental?.id)
+                        || payload.data.rental.status !== 'reserved' || !Number.isInteger(payload.data.rental.bike?.id)))) {
                     throw new Error('Invalid review response');
                 }
 
-                this.reviewMessage = `Žiadosť č. ${application.id} bola zamietnutá.`;
+                this.reviewMessage = `Žiadosť č. ${application.id} bola ${decision.message}.`;
                 await this.refreshCurrentPage();
             } catch {
-                this.reviewError = 'Žiadosť sa nepodarilo zamietnuť. Skúste to znova.';
+                this.reviewError = failureMessage;
             } finally {
                 this.reviewingId = null;
             }
@@ -160,14 +177,38 @@ export default function rentalApplications(endpoint) {
                 return 'Neuvedené';
             }
 
+            const dateOnly = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
             const date = new Date(value);
 
             return Number.isNaN(date.getTime())
                 ? 'Neplatný dátum'
                 : new Intl.DateTimeFormat('sk-SK', {
                     dateStyle: 'medium',
-                    timeStyle: withTime ? 'short' : undefined,
+                    timeStyle: withTime && !dateOnly ? 'short' : undefined,
+                    timeZone: dateOnly ? 'UTC' : undefined,
                 }).format(date);
+        },
+
+        requestedTermLabel(application) {
+            if (!application.start_date && !application.end_date) {
+                return 'Neuvedené';
+            }
+
+            return `${this.formatDate(application.start_date, false)} – ${this.formatDate(application.end_date, false)}`;
+        },
+
+        requestedBikeTypeLabel(application) {
+            if (!application.bike_type) {
+                return 'Neuvedené';
+            }
+
+            const labels = {
+                standard: 'Štandardný',
+                junior: 'Juniorský',
+                senior: 'Seniorský',
+            };
+
+            return Object.hasOwn(labels, application.bike_type) ? labels[application.bike_type] : 'Neznámy typ';
         },
 
         bikeLabel(application) {

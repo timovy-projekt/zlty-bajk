@@ -59,6 +59,9 @@ Route::prefix('api/v1')->name('api.v1.')
             Route::get('/rental-applications/{rentalApplication}', [AdminRentalApplicationController::class, 'show'])
                 ->whereNumber('rentalApplication')
                 ->name('rental-applications.show');
+            Route::patch('/rental-applications/{rentalApplication}/approve', [AdminRentalApplicationController::class, 'approve'])
+                ->whereNumber('rentalApplication')
+                ->name('rental-applications.approve');
             Route::patch('/rental-applications/{rentalApplication}/reject', [AdminRentalApplicationController::class, 'reject'])
                 ->whereNumber('rentalApplication')
                 ->name('rental-applications.reject');

@@ -139,9 +139,17 @@
 
                 <x-card id="rental" title="Nový prenájom bicykla"
                     description="Žiadosť o prenájom bicykla na 1 rok.">
+                    @if ($hasPendingRentalApplication)
+                        <p role="status" class="text-sm text-gray-600 dark:text-gray-400">
+                            Už máte nevybavenú žiadosť. Ďalšiu môžete podať po jej schválení alebo zamietnutí administrátorom.
+                        </p>
+                        <a href="{{ route('dashboard', ['tab' => 'applications']) }}"
+                            class="mt-3 inline-block text-sm font-semibold text-brand-600 hover:text-brand-500 dark:text-brand-500">Zobraziť moje žiadosti</a>
+                    @else
                     <div class="space-y-6" x-data="{ startDate: @js($rentalStartDate->toDateString()), submitting: false }">
                         <p id="rental-submission-scope" class="text-sm text-gray-600 dark:text-gray-400">
-                            Zatiaľ sa uloží základná žiadosť a čísla OP. Vybraný termín a typ bicykla sa neuchovávajú a rezervácia nevzniká.
+                            Vybraný termín a typ bicykla sa uložia do žiadosti. Odoslaním žiadosti sa bicykel ešte nerezervuje.
+                            Žiadosť možno podať iba pri dostupnom bicykli pre zvolený typ a termín.
                         </p>
                         <x-input-error :messages="$errors->get('rental_application')" />
                         <div class="flex flex-wrap items-start gap-6">
@@ -221,6 +229,7 @@
                             </div>
                         </form>
                     </div>
+                    @endif
                 </x-card>
             @endif
 

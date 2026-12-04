@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Database\Factories\RentalFactory;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -37,6 +38,22 @@ class Rental extends Model
     public function paymentRequests(): HasMany
     {
         return $this->hasMany(PaymentRequest::class);
+    }
+
+    /** @param Builder<Rental> $query */
+    #[Scope]
+    protected function blockingPeriod(Builder $query, CarbonInterface $startDate, CarbonInterface $endDate): void
+    {
+        $query->where(function (Builder $occupied) use ($startDate, $endDate): void {
+            $occupied->where('status', 'overdue')
+                ->orWhere(fn (Builder $late): Builder => $late
+                    ->where('status', 'active')
+                    ->where('ends_at', '<=', now()))
+                ->orWhere(fn (Builder $overlapping): Builder => $overlapping
+                    ->whereIn('status', ['reserved', 'active'])
+                    ->where('starts_at', '<', $endDate)
+                    ->where('ends_at', '>', $startDate));
+        });
     }
 
     /** @param Builder<Rental> $query */

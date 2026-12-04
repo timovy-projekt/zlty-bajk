@@ -18,6 +18,9 @@ test('a submitted rental application belongs to its customer and has no review y
         ->and($application->status)->toBe('submitted')
         ->and($application->submitted_at)->toBeInstanceOf(CarbonInterface::class)
         ->and($application->submitted_at->toDateTimeString())->toBe(now()->toDateTimeString())
+        ->and($application->start_date)->toBeNull()
+        ->and($application->end_date)->toBeNull()
+        ->and($application->bike_type)->toBeNull()
         ->and($application->reviewed_at)->toBeNull()
         ->and($application->reviewed_by)->toBeNull()
         ->and($application->reviewer)->toBeNull();

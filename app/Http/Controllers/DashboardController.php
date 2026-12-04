@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\RentalApplication;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -23,6 +24,8 @@ class DashboardController extends Controller
         $user = $request->user();
 
         return view('dashboard', [
+            'hasPendingRentalApplication' => $request->query('tab') === 'rental'
+                && $user->rentalApplications()->where('status', RentalApplication::STATUS_SUBMITTED)->exists(),
             'profile' => [
                 'first_name' => $user->first_name,
                 'last_name' => $user->last_name,

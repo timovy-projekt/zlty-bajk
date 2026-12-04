@@ -17,6 +17,9 @@ class RentalApplicationResource extends JsonResource
      *     id: int,
      *     user_id: int,
      *     status: string,
+     *     start_date: ?string,
+     *     end_date: ?string,
+     *     bike_type: ?string,
      *     submitted_at: ?string,
      *     reviewed_at: ?string,
      *     reviewed_by: ?int,
@@ -25,7 +28,7 @@ class RentalApplicationResource extends JsonResource
      *     notes: string|null|MissingValue,
      *     customer: array{id: int, first_name: string, last_name: string, email: string}|null|MissingValue,
      *     rental: RentalResource,
-     *     actions: array{reject: ?string}|MissingValue,
+     *     actions: array{approve: ?string, reject: ?string}|MissingValue,
      *     review_details: RentalApplicationReviewResource|MissingValue
      * }
      */
@@ -35,6 +38,9 @@ class RentalApplicationResource extends JsonResource
             'id' => $this->id,
             'user_id' => $this->user_id,
             'status' => $this->status,
+            'start_date' => $this->start_date?->toDateString(),
+            'end_date' => $this->end_date?->toDateString(),
+            'bike_type' => $this->bike_type,
             'submitted_at' => $this->submitted_at?->toIso8601String(),
             'reviewed_at' => $this->reviewed_at?->toIso8601String(),
             'reviewed_by' => $this->reviewed_by,
@@ -48,13 +54,18 @@ class RentalApplicationResource extends JsonResource
                 'email' => $this->user->email,
             ]),
             'rental' => new RentalResource($this->whenLoaded('rental')),
-            'actions' => $this->when($request->user()?->can('review', $this->resource) === true, fn (): array => [
-                'reject' => $this->status === RentalApplication::STATUS_SUBMITTED
+            'actions' => $this->when($request->user()?->can('review', $this->resource) === true, function (): array {
+                $canReview = $this->status === RentalApplication::STATUS_SUBMITTED
                     && $this->reviewed_at === null && $this->reviewed_by === null
-                    && $this->whenLoaded('rental') === null
-                    ? route('api.v1.admin.rental-applications.reject', $this->resource)
-                    : null,
-            ]),
+                    && $this->whenLoaded('rental') === null;
+
+                return [
+                    'approve' => $canReview && $this->start_date !== null && $this->end_date !== null && $this->bike_type !== null
+                        ? route('api.v1.admin.rental-applications.approve', $this->resource)
+                        : null,
+                    'reject' => $canReview ? route('api.v1.admin.rental-applications.reject', $this->resource) : null,
+                ];
+            }),
             'review_details' => $this->when(
                 $request->user()?->can('review', $this->resource) === true
                     && $this->resource->relationLoaded('user'),

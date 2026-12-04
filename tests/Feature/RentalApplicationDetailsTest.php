@@ -12,6 +12,61 @@ beforeEach(function (): void {
     $this->createRentalDetailsTables();
 });
 
+test('application lists and details return requested dates and bike type before approval', function (bool $administrator, bool $detail): void {
+    $application = RentalApplication::factory()->create([
+        'start_date' => '2026-12-02',
+        'end_date' => '2027-12-02',
+        'bike_type' => 'junior',
+    ]);
+    $user = $administrator ? User::factory()->admin()->create() : $application->user;
+    $routeName = 'api.v1.'.($administrator ? 'admin.' : '').'rental-applications.'.($detail ? 'show' : 'index');
+    $path = $detail ? 'data' : 'data.0';
+    $originalAttributes = $application->fresh()->getAttributes();
+
+    $this->actingAs($user)
+        ->getJson(route($routeName, $detail ? [$application] : []))
+        ->assertOk()
+        ->assertJsonPath("{$path}.status", 'submitted')
+        ->assertJsonPath("{$path}.start_date", '2026-12-02')
+        ->assertJsonPath("{$path}.end_date", '2027-12-02')
+        ->assertJsonPath("{$path}.bike_type", 'junior')
+        ->assertJsonPath("{$path}.rental", null);
+
+    expect($application->fresh()->getAttributes())->toBe($originalAttributes);
+})->with([
+    'customer list' => [false, false],
+    'customer detail' => [false, true],
+    'administrator list' => [true, false],
+    'administrator detail' => [true, true],
+]);
+
+test('requested application dates remain separate from the resulting rental dates', function (bool $administrator): void {
+    $application = RentalApplication::factory()
+        ->for(User::factory()->admin(), 'reviewer')
+        ->create([
+            'status' => RentalApplication::STATUS_APPROVED,
+            'reviewed_at' => now(),
+            'start_date' => '2026-12-02',
+            'end_date' => '2027-12-02',
+            'bike_type' => 'senior',
+        ]);
+    $rental = Rental::factory()->for($application, 'application')->create([
+        'starts_at' => '2026-12-03 10:00:00',
+        'ends_at' => '2027-12-03 10:00:00',
+    ]);
+    $user = $administrator ? User::factory()->admin()->create() : $application->user;
+    $routeName = 'api.v1.'.($administrator ? 'admin.' : '').'rental-applications.show';
+
+    $this->actingAs($user)
+        ->getJson(route($routeName, $application))
+        ->assertOk()
+        ->assertJsonPath('data.start_date', '2026-12-02')
+        ->assertJsonPath('data.end_date', '2027-12-02')
+        ->assertJsonPath('data.bike_type', 'senior')
+        ->assertJsonPath('data.rental.starts_at', $rental->starts_at->toIso8601String())
+        ->assertJsonPath('data.rental.ends_at', $rental->ends_at->toIso8601String());
+})->with(['customer' => false, 'administrator' => true]);
+
 test('application lists and details return the linked rental bike and all payment requests', function (bool $administrator, bool $detail): void {
     $rental = Rental::factory()->for(Bike::factory()->state([
         'serial_number' => 'PRIVATE-SERIAL',
@@ -86,10 +141,19 @@ test('applications without a rental return null without inventing dates or payme
     $user = $administrator ? User::factory()->admin()->create() : $application->user;
     $routeName = 'api.v1.'.($administrator ? 'admin.' : '').'rental-applications.'.($detail ? 'show' : 'index');
 
-    $this->actingAs($user)
+    $path = $detail ? 'data' : 'data.0';
+    $originalAttributes = $application->fresh()->getAttributes();
+
+    $response = $this->actingAs($user)
         ->getJson(route($routeName, $detail ? [$application] : []))
         ->assertOk()
-        ->assertJsonPath($detail ? 'data.rental' : 'data.0.rental', null);
+        ->assertJsonPath("{$path}.start_date", null)
+        ->assertJsonPath("{$path}.end_date", null)
+        ->assertJsonPath("{$path}.bike_type", null)
+        ->assertJsonPath("{$path}.rental", null);
+
+    expect($response->json($path))->toHaveKeys(['start_date', 'end_date', 'bike_type'])
+        ->and($application->fresh()->getAttributes())->toBe($originalAttributes);
 })->with([
     'customer list' => [false, false],
     'customer detail' => [false, true],

@@ -78,6 +78,14 @@
                                 <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100" x-text="formatDate(application.submitted_at)"></dd>
                             </div>
                             <div>
+                                <dt class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">Požadovaný termín</dt>
+                                <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100" x-text="requestedTermLabel(application)"></dd>
+                            </div>
+                            <div>
+                                <dt class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">Požadovaný typ bicykla</dt>
+                                <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100" x-text="requestedBikeTypeLabel(application)"></dd>
+                            </div>
+                            <div>
                                 <dt class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">Obdobie prenájmu</dt>
                                 <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100" x-text="termLabel(application)"></dd>
                             </div>
@@ -120,11 +128,13 @@
                             <div class="flex flex-wrap gap-3">
                                 <a x-show="application.rental?.contract_url" :href="application.rental?.contract_url"
                                     target="_blank" rel="noopener noreferrer" class="text-sm font-semibold text-brand-600 hover:text-brand-500 dark:text-brand-500">Nájomná zmluva (PDF)</a>
-                                <x-primary-button type="button" disabled class="cursor-not-allowed opacity-50">Schváliť</x-primary-button>
+                                <x-primary-button type="button" :data-csrf-token="csrf_token()" @click="approve(application, $el.dataset.csrfToken)"
+                                    ::disabled="reviewingId !== null || !application.actions?.approve">Schváliť</x-primary-button>
                                 <x-secondary-button type="button" :data-csrf-token="csrf_token()" @click="reject(application, $el.dataset.csrfToken)"
                                     ::disabled="reviewingId !== null || !application.actions?.reject">Zamietnuť</x-secondary-button>
                             </div>
-                            <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">Schválenie bude dostupné po doplnení termínu a výbere bicykla.</p>
+                            <p x-show="application.status === 'submitted' && (!application.start_date || !application.end_date || !application.bike_type)"
+                                class="mt-2 text-sm text-gray-600 dark:text-gray-400">Žiadosti chýba požadovaný termín alebo typ bicykla, preto ju nemožno schváliť.</p>
                         </div>
                     </x-card>
                 </template>

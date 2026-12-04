@@ -60,6 +60,8 @@ class RentalApplication extends Model
     {
         return [
             'user_id' => 'integer',
+            'start_date' => 'date',
+            'end_date' => 'date',
             'reviewed_by' => 'integer',
             'submitted_at' => 'datetime',
             'reviewed_at' => 'datetime',

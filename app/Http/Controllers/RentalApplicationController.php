@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Http\Requests\IndexRentalApplicationRequest;
 use App\Http\Requests\StoreRentalApplicationRequest;
 use App\Http\Resources\RentalApplicationResource;
+use App\Models\Bike;
 use App\Models\RentalApplication;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Http\RedirectResponse;
@@ -23,6 +25,25 @@ class RentalApplicationController extends Controller
             $user = User::query()->lockForUpdate()->findOrFail($request->user()->id);
 
             Gate::forUser($user)->authorize('create', RentalApplication::class);
+
+            $hasPendingRentalApplication = $user->rentalApplications()
+                ->where('status', RentalApplication::STATUS_SUBMITTED)
+                ->exists();
+
+            if ($hasPendingRentalApplication) {
+                throw ValidationException::withMessages([
+                    'rental_application' => 'Už máte jednu nevybavenú žiadosť. Počkajte na rozhodnutie administrátora.',
+                ]);
+            }
+
+            $startDate = CarbonImmutable::createFromFormat('!Y-m-d', $request->validated('start_date'));
+            $endDate = $startDate->addDays(365);
+
+            if (! Bike::query()->availableForRental($request->validated('bike_type'), $startDate, $endDate)->exists()) {
+                throw ValidationException::withMessages([
+                    'bike_type' => 'Pre zvolený typ a termín momentálne nie je dostupný voľný bicykel. Vyberte iný typ alebo termín.',
+                ]);
+            }
 
             $user->id_number = $request->validated('id_card');
             $user->save();
@@ -41,6 +62,9 @@ class RentalApplicationController extends Controller
             }
 
             $application = new RentalApplication;
+            $application->start_date = $startDate;
+            $application->end_date = $endDate;
+            $application->bike_type = $request->validated('bike_type');
             $application->status = RentalApplication::STATUS_SUBMITTED;
             $application->submitted_at = now();
             $user->rentalApplications()->save($application);
@@ -49,7 +73,7 @@ class RentalApplicationController extends Controller
         });
 
         return redirect()->route('dashboard', ['tab' => 'applications'])
-            ->with('rental-application-status', 'Základná žiadosť č. '.$application->id.' bola uložená. Termín a typ bicykla zatiaľ neboli uložené; rezervácia nevznikla.');
+            ->with('rental-application-status', 'Žiadosť č. '.$application->id.' bola uložená s vybraným termínom a typom bicykla. Čaká na posúdenie administrátorom; rezervácia zatiaľ nevznikla.');
     }
 
     public function index(IndexRentalApplicationRequest $request): AnonymousResourceCollection

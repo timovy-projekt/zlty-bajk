@@ -103,6 +103,16 @@
                     </div>
 
                     <div>
+                        <dt class="{{ $labelClass }}">{{ __('Požadovaný termín') }}</dt>
+                        <dd class="{{ $valueClass }}" x-text="requestedTermLabel(application)"></dd>
+                    </div>
+
+                    <div>
+                        <dt class="{{ $labelClass }}">{{ __('Požadovaný typ bicykla') }}</dt>
+                        <dd class="{{ $valueClass }}" x-text="requestedBikeTypeLabel(application)"></dd>
+                    </div>
+
+                    <div>
                         <dt class="{{ $labelClass }}">{{ __('Termín prenájmu') }}</dt>
                         <dd class="{{ $valueClass }}" x-text="termLabel(application)"></dd>
                     </div>

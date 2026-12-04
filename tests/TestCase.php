@@ -19,6 +19,9 @@ abstract class TestCase extends BaseTestCase
         Schema::create('rental_applications', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('user_id')->constrained('users');
+            $table->date('start_date')->nullable();
+            $table->date('end_date')->nullable();
+            $table->string('bike_type', 30)->nullable();
             $table->string('status', 20)->default('submitted');
             $table->dateTime('submitted_at')->useCurrent();
             $table->dateTime('reviewed_at')->nullable();
@@ -44,6 +47,7 @@ abstract class TestCase extends BaseTestCase
             $table->string('inventory_number', 50)->unique();
             $table->string('serial_number', 100)->nullable()->unique();
             $table->string('model', 150)->nullable();
+            $table->string('bike_type', 30)->nullable();
             $table->string('status', 20)->default('ready');
             $table->text('notes')->nullable();
             $table->timestamps();
