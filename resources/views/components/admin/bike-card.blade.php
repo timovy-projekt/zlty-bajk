@@ -1,4 +1,4 @@
-@props(['bike', 'statuses'])
+@props(['bike', 'statuses', 'bikeTypes'])
 
 @php
     $statusMeta = match ($bike->status) {
@@ -13,6 +13,7 @@
     $editFormId = 'edit-bike-'.$bike->id;
     $deleteModalId = 'delete-bike-'.$bike->id;
     $restoreEditForm = old('_bike_form') === $editFormId;
+    $bikeType = $bike->bike_type ?? null;
 @endphp
 
 <x-card x-data>
@@ -55,6 +56,13 @@
         <div>
             <dt class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">{{ __('Model') }}</dt>
             <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">{{ $bike->model ?: '—' }}</dd>
+        </div>
+
+        <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">{{ __('Typ bicykla') }}</dt>
+            <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">
+                {{ $bikeType === null || $bikeType === '' ? __('Neuvedený') : ($bikeTypes[$bikeType] ?? __('Neznámy typ: :type', ['type' => $bikeType])) }}
+            </dd>
         </div>
 
         <div>

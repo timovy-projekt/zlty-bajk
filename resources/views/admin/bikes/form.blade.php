@@ -1,5 +1,6 @@
 @php
     $fieldValue = fn (string $field, mixed $default = null): mixed => $restoreForm ? old($field, $default) : $default;
+    $selectedBikeType = $fieldValue('bike_type', $bike->bike_type ?? null);
 @endphp
 
 <div class="mt-5 space-y-4">
@@ -26,6 +27,22 @@
         <x-text-input :id="$formId.'-model'" name="model" type="text" class="mt-1 block w-full" :value="$fieldValue('model', $bike?->model)" maxlength="150" :aria-invalid="$restoreForm && $errors->has('model') ? 'true' : 'false'" :aria-describedby="$restoreForm && $errors->has('model') ? $formId.'-model-error' : null" />
         @if ($restoreForm)
             <x-input-error :id="$formId.'-model-error'" :messages="$errors->get('model')" class="mt-2" />
+        @endif
+    </div>
+
+    <div>
+        <x-input-label :for="$formId.'-bike-type'" :value="__('Typ bicykla')" />
+        <select id="{{ $formId }}-bike-type" name="bike_type" required
+            aria-invalid="{{ $restoreForm && $errors->has('bike_type') ? 'true' : 'false' }}"
+            @if ($restoreForm && $errors->has('bike_type')) aria-describedby="{{ $formId }}-bike-type-error" @endif
+            class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-brand-500 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:focus:border-brand-600 dark:focus:ring-brand-600">
+            <option value="" @selected(! is_string($selectedBikeType) || ! array_key_exists($selectedBikeType, $bikeTypes))>{{ __('Vyberte typ bicykla') }}</option>
+            @foreach ($bikeTypes as $value => $label)
+                <option value="{{ $value }}" @selected($selectedBikeType === $value)>{{ $label }}</option>
+            @endforeach
+        </select>
+        @if ($restoreForm)
+            <x-input-error :id="$formId.'-bike-type-error'" :messages="$errors->get('bike_type')" class="mt-2" />
         @endif
     </div>
 

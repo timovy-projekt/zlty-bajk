@@ -1,3 +1,11 @@
+@php
+    $bikeTypes = [
+        'standard' => 'Štandardný',
+        'junior' => 'Juniorský',
+        'senior' => 'Seniorský',
+    ];
+@endphp
+
 <x-app-layout>
     <x-slot name="header">
         <div x-data class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -112,7 +120,7 @@
 
             <div class="space-y-4">
                 @forelse ($bikes as $bike)
-                    <x-admin.bike-card :bike="$bike" :statuses="$statuses" />
+                    <x-admin.bike-card :bike="$bike" :statuses="$statuses" :bike-types="$bikeTypes" />
                 @empty
                     <x-empty-state
                         title="Žiadne bicykle"
