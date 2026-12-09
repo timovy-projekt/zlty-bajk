@@ -55,6 +55,22 @@
         <span x-show="!loading && !error && total === 0">{{ __('Žiadne záznamy.') }}</span>
     </p>
 
+    <p
+        x-show="cancelMessage"
+        x-cloak
+        x-text="cancelMessage"
+        role="status"
+        class="rounded-md border border-brand-500 bg-brand-50 px-4 py-3 text-sm text-gray-900 dark:bg-gray-800 dark:text-gray-100"
+    ></p>
+
+    <p
+        x-show="cancelError"
+        x-cloak
+        x-text="cancelError"
+        role="alert"
+        class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400"
+    ></p>
+
     <div
         x-show="error"
         x-cloak
@@ -127,6 +143,21 @@
                     <a :href="application.rental?.contract_url" target="_blank" rel="noopener noreferrer"
                         class="text-sm font-semibold text-brand-600 hover:text-brand-500 dark:text-brand-500">Nájomná zmluva (PDF)</a>
                 </div>
+
+                @unless ($admin)
+                    <div x-show="application.status === 'submitted'" x-cloak class="mt-5 border-t border-gray-100 pt-4 dark:border-gray-700">
+                        <button
+                            type="button"
+                            @click="cancel(application, @js(csrf_token()))"
+                            :disabled="!application.actions?.cancel || cancellingId !== null"
+                            :title="application.actions?.cancel ? '' : 'Zrušenie bude dostupné po dokončení backendu'"
+                            class="inline-flex items-center rounded-md border border-red-300 bg-white px-4 py-2 text-xs font-semibold uppercase tracking-widest text-red-700 shadow-sm transition duration-150 ease-in-out hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-700 dark:bg-gray-800 dark:text-red-300 dark:hover:bg-red-900/30"
+                        >
+                            <span x-show="cancellingId !== application.id">{{ __('Zrušiť žiadosť') }}</span>
+                            <span x-show="cancellingId === application.id" x-cloak>{{ __('Ruším…') }}</span>
+                        </button>
+                    </div>
+                @endunless
 
                 @if ($admin)
                     <div x-show="application.notes" class="mt-5 border-t border-gray-100 pt-4 dark:border-gray-700">
