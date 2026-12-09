@@ -3,6 +3,7 @@
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 
 beforeEach(function (): void {
@@ -113,4 +114,68 @@ test('administrators can choose a page size', function (): void {
         ->get(route('admin.bikes.index', ['per_page' => 20]))
         ->assertOk()
         ->assertViewHas('bikes', fn ($bikes): bool => $bikes->perPage() === 20 && $bikes->total() === 12);
+});
+
+test('bicycle forms are visible but cannot submit when backend actions are missing', function (): void {
+    $admin = User::factory()->admin()->create();
+    $bikeId = insertAdminTestBike();
+
+    $response = $this->actingAs($admin)->get(route('admin.bikes.index'))
+        ->assertOk()
+        ->assertSee('serverové akcie');
+
+    $document = new DOMDocument;
+    $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+    $xpath = new DOMXPath($document);
+
+    foreach (['create-bike-title', "edit-bike-{$bikeId}-title", "delete-bike-{$bikeId}-title"] as $title) {
+        expect($xpath->query("//form[@aria-labelledby='{$title}' and not(@action) and @*[name()='x-on:submit.prevent']]")->length)->toBe(1)
+            ->and($xpath->query("//form[@aria-labelledby='{$title}']//button[@type='submit' and @disabled]")->length)->toBe(1);
+    }
+
+    $edit = "//form[@aria-labelledby='edit-bike-{$bikeId}-title']";
+    foreach (['inventory_number', 'model', 'status', 'notes'] as $name) {
+        expect($xpath->query("{$edit}//*[@name='{$name}']")->length)->toBe(1);
+    }
+    foreach (['id', 'serial_number', 'created_at', 'updated_at'] as $name) {
+        expect($xpath->query("{$edit}//*[@name='{$name}']")->length)->toBe(0);
+    }
+    expect($xpath->query("//form[@aria-labelledby='create-bike-title']//*[@name='serial_number']")->length)->toBe(1)
+        ->and($xpath->query("{$edit}//select[@name='status']/option")->length)->toBe(4);
+});
+
+test('bicycle forms use configured actions and restore only the submitted edit form', function (): void {
+    $admin = User::factory()->admin()->create();
+    $bikeId = insertAdminTestBike();
+    $otherBikeId = insertAdminTestBike(['inventory_number' => 'B-002', 'serial_number' => 'SN-002']);
+    $this->actingAs($admin)->get(route('admin.bikes.index'))->assertOk();
+
+    Route::post('/test-bikes', fn () => null)->name('admin.bikes.store');
+    Route::patch('/test-bikes/{bike}', fn () => request()->validate(['inventory_number' => 'in:allowed']))->name('admin.bikes.update');
+    Route::delete('/test-bikes/{bike}', fn () => null)->name('admin.bikes.destroy');
+    Route::getRoutes()->refreshNameLookups();
+
+    $this->from(route('admin.bikes.index'))
+        ->patch(route('admin.bikes.update', $bikeId), [
+            '_bike_form' => "edit-bike-{$bikeId}",
+            'inventory_number' => 'UPRAVENE',
+            'status' => 'lost',
+            'notes' => 'Nová poznámka',
+        ])->assertRedirect(route('admin.bikes.index'))->assertSessionHasErrors('inventory_number');
+    $response = $this->get(route('admin.bikes.index'))->assertOk();
+
+    $document = new DOMDocument;
+    $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+    $xpath = new DOMXPath($document);
+    $edit = "//form[@aria-labelledby='edit-bike-{$bikeId}-title']";
+    $otherEdit = "//form[@aria-labelledby='edit-bike-{$otherBikeId}-title']";
+
+    expect($xpath->query("//form[@aria-labelledby='create-bike-title' and @action='".route('admin.bikes.store')."']//button[@type='submit' and not(@disabled)]")->length)->toBe(1)
+        ->and($xpath->query("{$edit}[@action='".route('admin.bikes.update', $bikeId)."']//input[@name='_method' and @value='PATCH']")->length)->toBe(1)
+        ->and($xpath->query("//form[@aria-labelledby='delete-bike-{$bikeId}-title' and @action='".route('admin.bikes.destroy', $bikeId)."']//input[@name='_method' and @value='DELETE']")->length)->toBe(1)
+        ->and($xpath->query("{$edit}//input[@name='inventory_number' and @value='UPRAVENE']")->length)->toBe(1)
+        ->and($xpath->query("{$edit}//option[@value='lost' and @selected]")->length)->toBe(1)
+        ->and($xpath->query("{$edit}//textarea[@name='notes']")->item(0)->textContent)->toBe('Nová poznámka')
+        ->and($xpath->query("{$otherEdit}//input[@name='inventory_number' and @value='B-002']")->length)->toBe(1)
+        ->and($xpath->query("{$otherEdit}//*[@aria-invalid='true']")->length)->toBe(0);
 });
