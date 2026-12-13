@@ -9,6 +9,7 @@ use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -69,8 +70,10 @@ class RegisteredUserController extends Controller
                 $user->guardian()->create($guardianDetails);
             }
 
+            Password::deleteToken($user);
+
             return $user;
-        });
+        }, 3);
 
         event(new Registered($user));
 

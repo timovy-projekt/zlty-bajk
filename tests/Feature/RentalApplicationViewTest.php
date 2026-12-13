@@ -69,6 +69,7 @@ test('admin decision buttons render their csrf token and processed click handler
         ->and($button->getAttribute('@click'))->toBe($method.'(application, $el.dataset.csrfToken)')
         ->and($button->hasAttribute('disabled'))->toBeFalse()
         ->and($button->getAttribute(':disabled'))->toContain('application.actions?.'.$method)
+        ->and($button->getAttribute('x-show'))->toBe("application.status === 'submitted'")
         ->and($button->getAttribute('data-csrf-token'))->toBe(csrf_token());
 })->with([
     'reject' => ['Zamietnuť', 'reject'],

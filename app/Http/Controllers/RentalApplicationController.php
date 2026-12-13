@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\CancelRentalApplicationRequest;
 use App\Http\Requests\IndexRentalApplicationRequest;
 use App\Http\Requests\StoreRentalApplicationRequest;
 use App\Http\Resources\RentalApplicationResource;
@@ -89,6 +90,36 @@ class RentalApplicationController extends Controller
             ->appends($request->safe()->only(['status', 'per_page']));
 
         return RentalApplicationResource::collection($applications);
+    }
+
+    public function cancel(CancelRentalApplicationRequest $request, RentalApplication $rentalApplication): RentalApplicationResource
+    {
+        $application = DB::transaction(function () use ($request, $rentalApplication): RentalApplication {
+            $customer = User::query()->lockForUpdate()->find($request->user()->id);
+            abort_if($customer === null, 403);
+            $application = RentalApplication::query()->lockForUpdate()->findOrFail($rentalApplication->id);
+
+            Gate::forUser($customer)->authorize('cancel', $application);
+            abort_if(
+                $application->status !== RentalApplication::STATUS_SUBMITTED
+                    || $application->reviewed_at !== null || $application->reviewed_by !== null
+                    || $application->rental()->exists(),
+                409,
+                'Žiadosť už bola vybavená alebo má vytvorený prenájom. Nie je možné ju zrušiť.',
+            );
+            abort_if($application->submitted_at->isFuture(), 409, 'Dátum podania žiadosti je v budúcnosti. Žiadosť zatiaľ nemožno zrušiť.');
+
+            $application->status = RentalApplication::STATUS_CANCELLED;
+            $application->reviewed_at = now();
+            $application->reviewed_by = $customer->id;
+            $application->save();
+
+            return $application;
+        }, 3);
+
+        return new RentalApplicationResource(
+            $application->load(['rental' => fn (HasOne $query): HasOne => $query->withDisplayDetails()]),
+        );
     }
 
     public function show(RentalApplication $rentalApplication): RentalApplicationResource

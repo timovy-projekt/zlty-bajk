@@ -27,6 +27,17 @@ Route::middleware(['auth', 'active', 'verified'])->group(function (): void {
     Route::get('/admin/bikes', [BikeController::class, 'index'])
         ->middleware('can:access-admin-dashboard')
         ->name('admin.bikes.index');
+    Route::post('/admin/bikes', [BikeController::class, 'store'])
+        ->middleware('can:access-admin-dashboard')
+        ->name('admin.bikes.store');
+    Route::patch('/admin/bikes/{bike}', [BikeController::class, 'update'])
+        ->whereNumber('bike')
+        ->middleware('can:access-admin-dashboard')
+        ->name('admin.bikes.update');
+    Route::delete('/admin/bikes/{bike}', [BikeController::class, 'destroy'])
+        ->whereNumber('bike')
+        ->middleware('can:access-admin-dashboard')
+        ->name('admin.bikes.destroy');
     Route::view('/admin/rental-applications', 'admin.rental-applications.index')
         ->middleware('can:access-admin-dashboard')
         ->name('admin.rental-applications.index');
@@ -51,6 +62,9 @@ Route::prefix('api/v1')->name('api.v1.')
             Route::get('/rental-applications/{rentalApplication}', [RentalApplicationController::class, 'show'])
                 ->whereNumber('rentalApplication')
                 ->name('rental-applications.show');
+            Route::patch('/rental-applications/{rentalApplication}/cancel', [RentalApplicationController::class, 'cancel'])
+                ->whereNumber('rentalApplication')
+                ->name('rental-applications.cancel');
         });
 
         Route::prefix('admin')->name('admin.')->middleware('can:access-admin-dashboard')->group(function (): void {

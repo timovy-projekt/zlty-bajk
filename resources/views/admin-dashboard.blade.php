@@ -129,8 +129,10 @@
                                 <a x-show="application.rental?.contract_url" :href="application.rental?.contract_url"
                                     target="_blank" rel="noopener noreferrer" class="text-sm font-semibold text-brand-600 hover:text-brand-500 dark:text-brand-500">Nájomná zmluva (PDF)</a>
                                 <x-primary-button type="button" :data-csrf-token="csrf_token()" @click="approve(application, $el.dataset.csrfToken)"
+                                    x-show="application.status === 'submitted'" class="disabled:cursor-not-allowed disabled:opacity-50"
                                     ::disabled="reviewingId !== null || !application.actions?.approve">Schváliť</x-primary-button>
                                 <x-secondary-button type="button" :data-csrf-token="csrf_token()" @click="reject(application, $el.dataset.csrfToken)"
+                                    x-show="application.status === 'submitted'" class="disabled:cursor-not-allowed"
                                     ::disabled="reviewingId !== null || !application.actions?.reject">Zamietnuť</x-secondary-button>
                             </div>
                             <p x-show="application.status === 'submitted' && (!application.start_date || !application.end_date || !application.bike_type)"

@@ -28,6 +28,17 @@ class RentalApplicationPolicy
         return $this->viewAny($user) && $user->isAdmin();
     }
 
+    public function cancel(User $user, RentalApplication $rentalApplication): Response
+    {
+        if (! $this->viewAny($user) || ! $user->isCustomer()) {
+            return Response::deny();
+        }
+
+        return $rentalApplication->user_id === $user->id
+            ? Response::allow()
+            : Response::denyAsNotFound();
+    }
+
     /**
      * Determine whether the user can view the model.
      */

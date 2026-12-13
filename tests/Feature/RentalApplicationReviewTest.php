@@ -227,7 +227,9 @@ test('customer responses exclude private review data and administrator action ur
         ->getJson(route('api.v1.rental-applications.'.($detail ? 'show' : 'index'), $detail ? [$application] : []))
         ->assertOk()
         ->assertJsonMissingPath($detail ? 'data.review_details' : 'data.0.review_details')
-        ->assertJsonMissingPath($detail ? 'data.actions' : 'data.0.actions')
+        ->assertJsonMissingPath($detail ? 'data.actions.approve' : 'data.0.actions.approve')
+        ->assertJsonMissingPath($detail ? 'data.actions.reject' : 'data.0.actions.reject')
+        ->assertJsonPath($detail ? 'data.actions.cancel' : 'data.0.actions.cancel', route('api.v1.rental-applications.cancel', $application))
         ->assertDontSee('CD654321');
 })->with(['list' => false, 'detail' => true]);
 

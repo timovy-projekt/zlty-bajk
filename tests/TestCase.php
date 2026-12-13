@@ -4,11 +4,32 @@ namespace Tests;
 
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
 abstract class TestCase extends BaseTestCase
 {
+    protected function createBikeTypesTable(): void
+    {
+        if (config('database.default') !== 'sqlite'
+            || config('database.connections.sqlite.database') !== ':memory:') {
+            throw new RuntimeException('Bicycle type tests require in-memory SQLite.');
+        }
+
+        Schema::create('bike_types', function (Blueprint $table): void {
+            $table->smallIncrements('id');
+            $table->string('code', 30)->unique();
+            $table->string('name', 100);
+        });
+
+        DB::table('bike_types')->insert([
+            ['code' => 'standard', 'name' => 'Standard'],
+            ['code' => 'junior', 'name' => 'Junior'],
+            ['code' => 'senior', 'name' => 'Senior'],
+        ]);
+    }
+
     protected function createRentalApplicationsTable(): void
     {
         if (config('database.default') !== 'sqlite'

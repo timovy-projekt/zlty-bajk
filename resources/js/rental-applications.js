@@ -108,7 +108,7 @@ export default function rentalApplications(endpoint) {
             this.reviewMessage = "";
 
             try {
-                const result = await fetch(application.actions.reject, {
+                const result = await fetch(application.actions[action], {
                     method: "PATCH",
                     headers: {
                         Accept: "application/json",
@@ -133,8 +133,7 @@ export default function rentalApplications(endpoint) {
                             "Žiadosť už bola posúdená. Obnovte zoznam žiadostí.";
                         await this.refreshCurrentPage();
                     } else {
-                        this.reviewError =
-                            "Žiadosť sa nepodarilo zamietnuť. Skúste to znova.";
+                        this.reviewError = failureMessage;
                     }
 
                     return;
@@ -144,7 +143,9 @@ export default function rentalApplications(endpoint) {
 
                 if (
                     payload.data?.id !== application.id ||
-                    payload.data.status !== "rejected"
+                    payload.data.status !== decision.status ||
+                    (action === 'approve' && (!Number.isInteger(payload.data.rental?.id)
+                        || payload.data.rental.status !== 'reserved' || !Number.isInteger(payload.data.rental.bike?.id)))
                 ) {
                     throw new Error("Invalid review response");
                 }
@@ -152,8 +153,7 @@ export default function rentalApplications(endpoint) {
                 this.reviewMessage = `Žiadosť č. ${application.id} bola ${decision.message}.`;
                 await this.refreshCurrentPage();
             } catch {
-                this.reviewError =
-                    "Žiadosť sa nepodarilo zamietnuť. Skúste to znova.";
+                this.reviewError = failureMessage;
             } finally {
                 this.reviewingId = null;
             }
@@ -267,7 +267,8 @@ export default function rentalApplications(endpoint) {
                 ? "Neplatný dátum"
                 : new Intl.DateTimeFormat("sk-SK", {
                       dateStyle: "medium",
-                      timeStyle: withTime ? "short" : undefined,
+                      timeStyle: withTime && !dateOnly ? "short" : undefined,
+                      timeZone: dateOnly ? 'UTC' : undefined,
                   }).format(date);
         },
 

@@ -242,14 +242,21 @@ test('rejects an application with csrf protection and reloads the filtered list'
 });
 
 test('approves with csrf protection and requires a reserved rental with an assigned bicycle', async (t) => {
-    const application = { id: 7, actions: { approve: `${endpoint}/7/approve` } };
+    const application = { id: 7, actions: { approve: `${endpoint}/7/approve`, reject: `${endpoint}/7/reject` } };
     const calls = [];
     t.mock.method(globalThis, 'fetch', async (url, options) => {
         calls.push({ url, options });
 
-        return options.method === 'PATCH'
-            ? { ok: true, json: async () => ({ data: { id: 7, status: 'approved', rental: { id: 70, status: 'reserved', bike: { id: 3 } } } }) }
-            : response([], { total: 0, current_page: 1, last_page: 1 });
+        if (options.method === 'PATCH') {
+            return {
+                ok: true,
+                json: async () => ({ data: url === application.actions.approve
+                    ? { id: 7, status: 'approved', rental: { id: 70, status: 'reserved', bike: { id: 3 } } }
+                    : { id: 7, status: 'rejected' } }),
+            };
+        }
+
+        return response([], { total: 0, current_page: 1, last_page: 1 });
     });
     const list = rentalApplications(endpoint);
 

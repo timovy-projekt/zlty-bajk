@@ -86,7 +86,8 @@ test('approval automatically chooses the first suitable free bicycle and creates
 
     $this->actingAs($application->user)->getJson(route('api.v1.rental-applications.show', $application))
         ->assertOk()->assertJsonPath('data.status', 'approved')
-        ->assertJsonPath('data.rental.id', $rental->id)->assertJsonMissingPath('data.actions');
+        ->assertJsonPath('data.rental.id', $rental->id)->assertJsonPath('data.actions.cancel', null)
+        ->assertJsonMissingPath('data.actions.approve')->assertJsonMissingPath('data.actions.reject');
 });
 
 test('approval preserves an omitted note and can explicitly clear it', function (array $payload, ?string $expected): void {

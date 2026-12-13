@@ -3,16 +3,17 @@
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 
 beforeEach(function (): void {
+    $this->createBikeTypesTable();
     if (! Schema::hasTable('bikes')) {
         Schema::create('bikes', function (Blueprint $table): void {
             $table->id();
             $table->string('inventory_number', 50)->unique();
             $table->string('serial_number', 100)->nullable()->unique();
             $table->string('model', 150)->nullable();
+            $table->string('bike_type', 30)->nullable();
             $table->string('status', 20)->default('ready');
             $table->text('notes')->nullable();
             $table->timestamps();
@@ -116,21 +117,25 @@ test('administrators can choose a page size', function (): void {
         ->assertViewHas('bikes', fn ($bikes): bool => $bikes->perPage() === 20 && $bikes->total() === 12);
 });
 
-test('bicycle forms are visible but cannot submit when backend actions are missing', function (): void {
+test('bicycle forms use the available backend actions and expose only editable fields', function (): void {
     $admin = User::factory()->admin()->create();
     $bikeId = insertAdminTestBike();
 
     $response = $this->actingAs($admin)->get(route('admin.bikes.index'))
         ->assertOk()
-        ->assertSee('serverové akcie');
+        ->assertDontSee('príslušné serverové akcie');
 
     $document = new DOMDocument;
     $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
     $xpath = new DOMXPath($document);
 
-    foreach (['create-bike-title', "edit-bike-{$bikeId}-title", "delete-bike-{$bikeId}-title"] as $title) {
-        expect($xpath->query("//form[@aria-labelledby='{$title}' and not(@action) and @*[name()='x-on:submit.prevent']]")->length)->toBe(1)
-            ->and($xpath->query("//form[@aria-labelledby='{$title}']//button[@type='submit' and @disabled]")->length)->toBe(1);
+    foreach ([
+        'create-bike-title' => route('admin.bikes.store'),
+        "edit-bike-{$bikeId}-title" => route('admin.bikes.update', $bikeId),
+        "delete-bike-{$bikeId}-title" => route('admin.bikes.destroy', $bikeId),
+    ] as $title => $action) {
+        expect($xpath->query("//form[@aria-labelledby='{$title}' and @action='{$action}']")->length)->toBe(1)
+            ->and($xpath->query("//form[@aria-labelledby='{$title}']//button[@type='submit' and not(@disabled)]")->length)->toBe(1);
     }
 
     $edit = "//form[@aria-labelledby='edit-bike-{$bikeId}-title']";
@@ -150,19 +155,19 @@ test('bicycle forms use configured actions and restore only the submitted edit f
     $otherBikeId = insertAdminTestBike(['inventory_number' => 'B-002', 'serial_number' => 'SN-002']);
     $this->actingAs($admin)->get(route('admin.bikes.index'))->assertOk();
 
-    Route::post('/test-bikes', fn () => null)->name('admin.bikes.store');
-    Route::patch('/test-bikes/{bike}', fn () => request()->validate(['inventory_number' => 'in:allowed']))->name('admin.bikes.update');
-    Route::delete('/test-bikes/{bike}', fn () => null)->name('admin.bikes.destroy');
-    Route::getRoutes()->refreshNameLookups();
+    $invalidInventoryNumber = 'UPRAVENE'.str_repeat('X', 50);
 
-    $this->from(route('admin.bikes.index'))
+    $this->withCookie(config('session.cookie'), session()->getId())
+        ->from(route('admin.bikes.index'))
         ->patch(route('admin.bikes.update', $bikeId), [
             '_bike_form' => "edit-bike-{$bikeId}",
-            'inventory_number' => 'UPRAVENE',
+            'inventory_number' => $invalidInventoryNumber,
+            'bike_type' => 'junior',
             'status' => 'lost',
             'notes' => 'Nová poznámka',
         ])->assertRedirect(route('admin.bikes.index'))->assertSessionHasErrors('inventory_number');
-    $response = $this->get(route('admin.bikes.index'))->assertOk();
+    $response = $this->withCookie(config('session.cookie'), session()->getId())
+        ->get(route('admin.bikes.index'))->assertOk();
 
     $document = new DOMDocument;
     $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
@@ -173,7 +178,7 @@ test('bicycle forms use configured actions and restore only the submitted edit f
     expect($xpath->query("//form[@aria-labelledby='create-bike-title' and @action='".route('admin.bikes.store')."']//button[@type='submit' and not(@disabled)]")->length)->toBe(1)
         ->and($xpath->query("{$edit}[@action='".route('admin.bikes.update', $bikeId)."']//input[@name='_method' and @value='PATCH']")->length)->toBe(1)
         ->and($xpath->query("//form[@aria-labelledby='delete-bike-{$bikeId}-title' and @action='".route('admin.bikes.destroy', $bikeId)."']//input[@name='_method' and @value='DELETE']")->length)->toBe(1)
-        ->and($xpath->query("{$edit}//input[@name='inventory_number' and @value='UPRAVENE']")->length)->toBe(1)
+        ->and($xpath->query("{$edit}//input[@name='inventory_number' and @value='{$invalidInventoryNumber}']")->length)->toBe(1)
         ->and($xpath->query("{$edit}//option[@value='lost' and @selected]")->length)->toBe(1)
         ->and($xpath->query("{$edit}//textarea[@name='notes']")->item(0)->textContent)->toBe('Nová poznámka')
         ->and($xpath->query("{$otherEdit}//input[@name='inventory_number' and @value='B-002']")->length)->toBe(1)
